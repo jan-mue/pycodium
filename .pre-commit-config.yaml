@@ -66,6 +66,12 @@ repos:
         types: [python]
         additional_dependencies:
           - ast-grep-cli==0.51.3
+      - id: reflex-frontend-pins
+        name: Check Reflex frontend pins
+        language: system
+        entry: uv run --locked python scripts/check_reflex_frontend_pins.py
+        files: ^(pyproject\.toml|uv\.lock|reflex\.lock/package\.json|scripts/check_reflex_frontend_pins\.py)$
+        pass_filenames: false
       - id: pyproject-pinned-deps
         name: Check pyproject dependencies are pinned
         language: pygrep

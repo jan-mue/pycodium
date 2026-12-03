@@ -11,7 +11,6 @@ import reflex as rx
 from anyio import Path as AsyncPath
 from anyio import open_file
 from reflex.event import EventCallback, EventSpec, KeyInputInfo
-from typing_extensions import Unpack
 from watchfiles import Change, awatch
 
 from pycodium.constants import INITIAL_PATH_ENV_VAR
@@ -121,7 +120,7 @@ class EditorState(rx.State):
         logger.debug(f"Created tab {tab.id} for {file_path}")
         return tab
 
-    def _activate_tab(self, tab: EditorTab) -> EventCallback[Unpack[tuple[()]]]:
+    def _activate_tab(self, tab: EditorTab) -> EventCallback[*tuple[()]]:
         """Activate a tab, updating history and stopping the previous tab's file watcher.
 
         Args:
@@ -137,7 +136,7 @@ class EditorState(rx.State):
         return EditorState.keep_active_tab_content_updated
 
     @rx.event
-    async def open_file(self, file_path: str) -> EventSpec | EventCallback[Unpack[tuple[()]]] | None:
+    async def open_file(self, file_path: str) -> EventSpec | EventCallback[*tuple[()]] | None:
         """Open a file in the editor.
 
         Args:
@@ -168,7 +167,7 @@ class EditorState(rx.State):
         logger.debug(f"Content of tab {active_tab.id} saved successfully")
 
     @rx.event
-    async def menu_open_file(self, file_path: str) -> EventSpec | EventCallback[Unpack[tuple[()]]] | None:
+    async def menu_open_file(self, file_path: str) -> EventSpec | EventCallback[*tuple[()]] | None:
         """Open a file from an absolute path (triggered by native file dialog).
 
         Args:
@@ -194,7 +193,7 @@ class EditorState(rx.State):
         return self._activate_tab(tab)
 
     @rx.event
-    async def menu_open_folder(self, folder_path: str) -> EventSpec | EventCallback[Unpack[tuple[()]]] | None:
+    async def menu_open_folder(self, folder_path: str) -> EventSpec | EventCallback[*tuple[()]] | None:
         """Open a folder as the project root (triggered by native folder dialog).
 
         Args:
@@ -257,7 +256,7 @@ class EditorState(rx.State):
             self.active_tab_id = None
 
     @rx.event
-    async def set_active_tab(self, tab_id: str) -> EventCallback[Unpack[tuple[()]]] | None:
+    async def set_active_tab(self, tab_id: str) -> EventCallback[*tuple[()]] | None:
         """Set the active tab by its ID.
 
         Args:
@@ -429,7 +428,7 @@ class EditorState(rx.State):
         self.expanded_folders.add(self.project_root.name)
 
     @rx.event
-    async def open_project(self) -> EventSpec | EventCallback[Unpack[tuple[()]]] | None:
+    async def open_project(self) -> EventSpec | EventCallback[*tuple[()]] | None:
         """Open a project in the editor."""
         path_str = os.environ.get(INITIAL_PATH_ENV_VAR)
         if path_str is None:

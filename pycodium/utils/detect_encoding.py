@@ -33,16 +33,11 @@ ENCODINGS = [
 def get_encoding(text: bytes, default_encoding: str | None = None) -> str | None:
     """Detect the encoding of a byte string."""
     for line in text.splitlines()[:2]:
-        try:
-            result = ENCODING_REGEX.search(str(line))
-        except UnicodeDecodeError:
-            # If the line cannot be decoded, skip it
-            pass
-        else:
-            if result:
-                encoding = result.group(1)
-                if encoding in ENCODINGS:
-                    return encoding
+        result = ENCODING_REGEX.search(str(line))
+        if result:
+            encoding = result.group(1)
+            if encoding in ENCODINGS:
+                return encoding
 
     if default_encoding is None:
         result = detect(text)

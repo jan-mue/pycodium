@@ -35,7 +35,7 @@ def get_encoding(text: bytes, default_encoding: str | None = None) -> str | None
     for line in text.splitlines()[:2]:
         try:
             result = ENCODING_REGEX.search(str(line))
-        except UnicodeDecodeError:  # noqa: PERF203
+        except UnicodeDecodeError:
             # If the line cannot be decoded, skip it
             pass
         else:

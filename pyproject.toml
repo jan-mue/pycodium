@@ -68,7 +68,7 @@ dev = [
     "pytest-codspeed==5.0.4",
     "pytest-mock==3.17.0",
     "pytest-playwright==0.10.0",
-    "uvicorn==0.54.0",
+    "uvicorn==0.55.0",
 ]
 
 [tool.hatch.version]

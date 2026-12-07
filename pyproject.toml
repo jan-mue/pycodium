@@ -56,7 +56,7 @@ scripts.pycodium = "pycodium.main:app"
 
 [dependency-groups]
 dev = [
-    "coverage==7.17.5",
+    "coverage==7.18.0",
     "deptry==0.25.1",
     "hatchling==1.33.0",
     "httpx==0.29.0",

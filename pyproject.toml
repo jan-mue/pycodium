@@ -60,7 +60,7 @@ dev = [
     "deptry==0.25.1",
     "hatchling==1.33.0",
     "httpx==0.29.0",
-    "inline-snapshot[black,dirty-equals]==0.37.1",
+    "inline-snapshot[black,dirty-equals]==0.38.0",
     "playwright==1.66.0",
     "pyright==1.1.414",
     "pytest==9.2.0",

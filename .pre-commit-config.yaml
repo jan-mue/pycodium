@@ -63,7 +63,7 @@ repos:
         entry: sg scan --color=never --update-all --report-style=short
         types: [python]
         additional_dependencies:
-          - ast-grep-cli==0.51.3
+          - ast-grep-cli==0.51.4
       - id: reflex-frontend-pins
         name: Check Reflex frontend pins
         language: system

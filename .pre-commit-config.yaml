@@ -43,7 +43,7 @@ repos:
         args: [--fix]
         exclude: CHANGELOG\.md|\.agents/
   - repo: https://github.com/astral-sh/uv-pre-commit
-    rev: 476a628139b2651022d163f7f4600debc9d9ad5c # frozen: 0.13.16
+    rev: 957252f8d4f3529b2da42b731bf63e8e7ade951c # frozen: 0.13.17
     hooks:
       - id: uv-lock
   - repo: https://github.com/fpgmaas/deptry.git

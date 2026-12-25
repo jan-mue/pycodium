@@ -17,7 +17,7 @@ from reflex.istate.manager import reset_disk_state_manager
 from reflex.utils import exec, processes  # noqa: A004
 
 from pycodium import __version__
-from pycodium.constants import INITIAL_PATH_ENV_VAR, PROJECT_ROOT_DIR, TAURI_DEPLOY_URL, TAURI_ORIGINS
+from pycodium.constants import INITIAL_PATH_ENV_VAR, PROJECT_ROOT_DIR, TAURI_ORIGINS
 from pycodium.menu import init_menu
 from pycodium.utils.processes import terminate_or_kill_process_on_port, wait_for_port
 
@@ -66,7 +66,6 @@ def run_reflex_backend(host: str, port: int) -> None:
     extra_env = {
         environment.REFLEX_SKIP_COMPILE.name: "true",
         environment.REFLEX_SESSION_TOKEN_MODE.name: "off",
-        "REFLEX_DEPLOY_URL": TAURI_DEPLOY_URL,
         "REFLEX_CORS_ALLOWED_ORIGINS": ",".join(TAURI_ORIGINS),
     }
 

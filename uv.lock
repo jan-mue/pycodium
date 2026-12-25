@@ -760,7 +760,6 @@ dev = [
     { name = "pytest-codspeed" },
     { name = "pytest-mock" },
     { name = "pytest-playwright" },
-    { name = "starlette" },
     { name = "uvicorn" },
 ]
 
@@ -793,7 +792,6 @@ dev = [
     { name = "pytest-codspeed", specifier = "==5.1.0" },
     { name = "pytest-mock", specifier = "==3.17.0" },
     { name = "pytest-playwright", specifier = "==0.10.0" },
-    { name = "starlette", specifier = "==1.10.0" },
     { name = "uvicorn", specifier = "==0.58.0" },
 ]
 

@@ -12,6 +12,8 @@ jobs:
     if: >
       github.event.pull_request.user.login == 'renovate[bot]' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'renovate/reflex-')
     runs-on: ubuntu-latest
+    environment:
+      name: update-reflex-lockfiles
     permissions:
       contents: read
 
@@ -28,9 +30,9 @@ jobs:
           python-version-file: pyproject.toml
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.13.10"
+          version: "0.14.0"
           enable-cache: true
 
       - name: Install Python dependencies
@@ -42,7 +44,7 @@ jobs:
       - name: Commit and push changes
         env:
           # A PAT is required so the push triggers CI on the updated PR commit.
-          PUSH_TOKEN: ${{ secrets.RELEASE_PLEASE_PAT }}
+          PUSH_TOKEN: ${{ secrets.REFLEX_LOCKFILES_PAT }}
         run: |
           if git diff --quiet -- reflex.lock/package.json reflex.lock/bun.lock; then
             exit 0

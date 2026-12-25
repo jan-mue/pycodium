@@ -55,6 +55,10 @@ repos:
     rev: c7d31dc612dffdd4d3b2f2b88b9660d3ab057ee8 # frozen: v1.33.1
     hooks:
       - id: zizmor
+  - repo: https://github.com/boostsecurityio/poutine
+    rev: 5816b278bdf32f83d6d0983c7758808d02c48ad0 # frozen: v1.1.7
+    hooks:
+      - id: poutine
   - repo: local
     hooks:
       - id: ast-grep

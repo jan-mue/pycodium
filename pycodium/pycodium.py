@@ -1,10 +1,15 @@
 """Welcome to Reflex! This file outlines the steps to create a basic app."""
 
 import logging
+from typing import TYPE_CHECKING
 
 import reflex as rx
+from reflex.app import App
+from reflex.config import get_config
 from reflex.event import EventSpec
+from reflex.session_middleware import session_endpoint, trusted_session_origins
 from reflex.utils.exec import is_prod_mode
+from typing_extensions import override
 
 from pycodium.components.activity_bar import activity_bar
 from pycodium.components.editor_area import editor_area
@@ -13,7 +18,12 @@ from pycodium.components.menu_events import tauri_menu_handler
 from pycodium.components.resizable_panels import group, handle, panel
 from pycodium.components.sidebar import sidebar
 from pycodium.components.status_bar import status_bar
+from pycodium.constants import TAURI_ORIGINS
 from pycodium.state import EditorState
+
+if TYPE_CHECKING:
+    from starlette.requests import Request
+    from starlette.responses import Response
 
 logger = logging.getLogger(__name__)
 
@@ -118,7 +128,42 @@ def index() -> rx.Component:
     )
 
 
-app = rx.App(
+class PyCodiumApp(App):
+    """Reflex app that trusts the Tauri frontend origins for browser sessions."""
+
+    @override
+    def __post_init__(self) -> None:
+        if is_prod_mode():
+            config = get_config()
+            config.cors_allowed_origins = list(
+                dict.fromkeys((*[origin for origin in config.cors_allowed_origins if origin != "*"], *TAURI_ORIGINS))
+            )
+            config._non_default_attributes.add("cors_allowed_origins")  # type: ignore[reportPrivateUsage]
+        super().__post_init__()
+
+    @override
+    async def _issue_session(self, request: "Request") -> "Response":
+        """Issue a browser session, accepting the Tauri frontend origins.
+
+        Tauri serves the production frontend from a custom protocol origin,
+        which Reflex's configured origins do not include for session exchange.
+
+        Args:
+            request: The incoming session request.
+
+        Returns:
+            Session metadata and the HttpOnly cookie.
+        """
+        config = get_config()
+        return await session_endpoint(
+            request,
+            manager=self._session_token_manager,
+            allowed_origins=(*trusted_session_origins(config), *TAURI_ORIGINS),
+            trusted_proxy_hops=config.trusted_proxy_hops,
+        )
+
+
+app = PyCodiumApp(
     stylesheets=["/index.css"],
     backend_exception_handler=backend_exception_handler,
 )

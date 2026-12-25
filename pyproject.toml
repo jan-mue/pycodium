@@ -68,6 +68,7 @@ dev = [
     "pytest-codspeed==5.1.0",
     "pytest-mock==3.17.0",
     "pytest-playwright==0.10.0",
+    "starlette==1.10.0",
     "uvicorn==0.58.0",
 ]
 
@@ -140,6 +141,9 @@ lint.flake8-tidy-imports.ban-relative-imports = "all"
 lint.flake8-tidy-imports.banned-api."unittest.mock".msg = "Use `pytest-mock` instead."
 lint.isort.known-first-party = [ "pycodium" ]
 lint.pydocstyle.convention = "google"
+
+[tool.ruff.lint.flake8-type-checking]
+runtime-evaluated-base-classes = [ "reflex.event.EventSpec" ]
 
 [tool.codespell]
 ignore-words-list = "nin"

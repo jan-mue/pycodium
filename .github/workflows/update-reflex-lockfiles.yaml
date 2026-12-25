@@ -1,0 +1,56 @@
+name: Update Reflex frontend lockfiles
+
+on:
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+
+jobs:
+  update-lockfiles:
+    if: >
+      github.event.pull_request.user.login == 'renovate[bot]' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'renovate/reflex-')
+    runs-on: ubuntu-latest
+    environment:
+      name: update-reflex-lockfiles
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.head_ref }}
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: pyproject.toml
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: true
+
+      - name: Install Python dependencies
+        run: uv sync --locked
+
+      - name: Update Reflex frontend lockfiles
+        run: uv run --no-sync reflex compile --no-rich
+
+      - name: Commit and push changes
+        env:
+          # A PAT is required so the push triggers CI on the updated PR commit.
+          PUSH_TOKEN: ${{ secrets.REFLEX_LOCKFILES_PAT }}
+        run: |
+          if git diff --quiet -- reflex.lock/package.json reflex.lock/bun.lock; then
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add reflex.lock/package.json reflex.lock/bun.lock
+          git commit -m "chore: Update package.json and bun.lock"
+          git push "https://x-access-token:${PUSH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:${GITHUB_HEAD_REF}"

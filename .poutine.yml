@@ -1,0 +1,7 @@
+skip:
+  - rule: github_action_from_unverified_creator_used
+    path:
+      - .github/workflows/performance-tests.yaml
+      - .github/workflows/pre-commit.yaml
+      - .github/workflows/pullfrog.yml
+      - .github/workflows/semantic-pr.yaml

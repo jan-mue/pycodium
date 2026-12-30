@@ -14,18 +14,15 @@ class ResizablePanels(rx.Component):
     library = "react-resizable-panels"
 
 
-class PanelGroup(ResizablePanels):
-    """PanelGroup component."""
+class Group(ResizablePanels):
+    """Group component."""
 
-    tag = "PanelGroup"
-
-    # Unique id to auto-save the group layout via localStorage
-    auto_save_id: rx.Var[str]
+    tag = "Group"
 
     # Group orientation
-    direction: rx.Var[Literal["horizontal", "vertical"]]
+    orientation: rx.Var[Literal["horizontal", "vertical"]]
 
-    on_layout: rx.EventHandler[lambda e0: [e0]]
+    on_layout_change: rx.EventHandler[lambda e0: [e0]]
 
 
 class Panel(ResizablePanels):
@@ -36,37 +33,22 @@ class Panel(ResizablePanels):
     # Whether the panel is collapsible
     collapsible: rx.Var[bool]
 
-    # Panel should collapse to this size
-    collapsed_size: rx.Var[int]
-
-    # Default size of the panel (should be a number between 1 - 100)
-    default_size: rx.Var[int]
-
-    # Maximum size of the panel (should be a number between 1 - 100)
-    max_size: rx.Var[int]
-
-    # Minimum size of the panel (should be a number between 1 - 100)
-    min_size: rx.Var[int]
-
-    # Event handlers triggered when the panel is collapsed
-    on_collapse: rx.EventHandler[list]
-
-    # Event handlers triggered when the panel is expanded
-    on_expand: rx.EventHandler[list]
+    # In v4 numeric sizes are pixels; use explicit percentage strings for relative sizes.
+    collapsed_size: rx.Var[int | str]
+    default_size: rx.Var[int | str]
+    max_size: rx.Var[int | str]
+    min_size: rx.Var[int | str]
 
     # Event handlers triggered when the panel is resized
     on_resize: rx.EventHandler[lambda e0: [e0]]
 
-    # Order of the panel within the group
-    order: rx.Var[int]
+
+class Separator(ResizablePanels):
+    """Separator component."""
+
+    tag = "Separator"
 
 
-class PanelResizeHandle(ResizablePanels):
-    """PanelResizeHandle component."""
-
-    tag = "PanelResizeHandle"
-
-
-group = PanelGroup.create
+group = Group.create
 panel = Panel.create
-handle = PanelResizeHandle.create
+handle = Separator.create

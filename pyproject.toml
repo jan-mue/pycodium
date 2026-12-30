@@ -7,8 +7,10 @@ name = "pycodium"
 description = "A Python IDE written in Python"
 readme = "README.md"
 license = { file = "LICENSE" }
-authors = [ { name = "Jan Müller", email = "" } ]
-requires-python = ">=3.10,<3.14"
+authors = [
+    { name = "Jan Müller", email = "" },
+]
+requires-python = ">=3.11,<3.14"
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
@@ -16,7 +18,6 @@ classifiers = [
     "Operating System :: OS Independent",
     "Programming Language :: Python",
     "Programming Language :: Python :: 3 :: Only",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -25,27 +26,27 @@ classifiers = [
 dynamic = [ "version" ]
 dependencies = [
     # For asynchronous file operations
-    "anyio==4.15.1",
+    "anyio==4.16.0",
     # Python language server
     "basedpyright==1.37.3",
     # To detect file encodings
-    "charset-normalizer==3.5.2",
+    "charset-normalizer==3.5.3",
     # Running the Reflex backend
-    "granian==2.8.5",
+    "granian==2.8.10",
     # To manage the backend process
     "psutil==7.2.2",
     # Runtime data validation
-    "pydantic==2.14.1",
+    "pydantic==2.14.4",
     # To detect programming languages
-    "pygments==2.21.0",
+    "pygments==2.21.1",
     # Displays the web UI in a native Tauri window
     "pytauri-wheel==0.8.0",
     # Find Python venvs
     "pythonfinder==3.0.0",
     # Web framework used for the GUI
-    "reflex==0.9.12",
+    "reflex==0.12.1.post1",
     # CLI framework
-    "typer==0.27.3",
+    "typer==0.29.5",
     # Type checking backward compatibility
     "typing-extensions==4.16.0",
     # Update editor content when files change
@@ -59,19 +60,19 @@ scripts.pycodium = "pycodium.main:app"
 
 [dependency-groups]
 dev = [
-    "coverage==7.16.2",
+    "coverage==7.18.0",
     "deptry==0.25.1",
-    "hatchling==1.32.4",
-    "httpx==0.28.1",
-    "inline-snapshot[black,dirty-equals]==0.36.1",
-    "playwright==1.64.0",
+    "hatchling==1.33.0",
+    "httpx==0.29.0",
+    "inline-snapshot[black,dirty-equals]==0.38.0",
+    "playwright==1.66.1",
     "pyright==1.1.414",
-    "pytest==9.1.1",
-    "pytest-asyncio==1.4.0",
-    "pytest-codspeed==5.0.3",
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
+    "pytest-codspeed==5.1.0",
     "pytest-mock==3.17.0",
     "pytest-playwright==0.10.0",
-    "uvicorn==0.54.0",
+    "uvicorn==0.58.0",
 ]
 
 [tool.hatch.version]
@@ -99,7 +100,7 @@ exclude-newer = "7 days"
 exclude-newer-package.certifi = false
 
 [tool.ruff]
-target-version = "py310"
+target-version = "py311"
 line-length = 120
 lint.select = [
     "A",     # flake8-builtins
@@ -133,9 +134,7 @@ lint.select = [
 lint.ignore = [
     "E501",    # Line too long, handled by formatter
     "PLR0913", # Too many arguments in function definition
-    "PLR0917", # Too many positional arguments in function definition
     "RUF012",  # Mutable class attributes should be annotated with `typing.ClassVar`
-    "S608",    # Possible SQL injection vector through string-based query construction
     "TC006",   # Add quotes to type expression in `typing.cast()`
 ]
 lint.per-file-ignores."__init__.py" = [ "D104", "F401" ]

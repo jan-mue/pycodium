@@ -29,13 +29,6 @@ def test_decode_utf16() -> None:
     assert encoding.startswith("utf-16")
 
 
-def test_get_encoding_unicode_decode_error() -> None:
-    """Test that UnicodeDecodeError is handled when searching for encoding comment."""
-    text = b"\x80\x81\x82\nprint('hi')"
-    result = get_encoding(text)
-    assert result is not None or result is None
-
-
 def test_get_encoding_with_encoding_not_in_list() -> None:
     """Test that unrecognized encodings are ignored."""
     text = b"# coding: fake-encoding-123\nprint('hi')"

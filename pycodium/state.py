@@ -1,7 +1,5 @@
 """State and event handlers for the IDE."""
 
-from __future__ import annotations
-
 import asyncio
 import logging
 import os
@@ -13,7 +11,7 @@ from uuid import uuid4
 import reflex as rx
 from anyio import Path as AsyncPath
 from anyio import open_file
-from typing_extensions import Unpack
+from reflex.event import EventCallback, EventSpec, KeyInputInfo
 from watchfiles import Change, awatch
 
 from pycodium.constants import INITIAL_PATH_ENV_VAR
@@ -148,7 +146,7 @@ class EditorState(rx.State):
         await lsp_client.open_document(uri, content, language_id=tab.language)
         return tab
 
-    def _activate_tab(self, tab: EditorTab) -> rx.event.EventCallback[Unpack[tuple[()]]]:
+    def _activate_tab(self, tab: EditorTab) -> EventCallback[*tuple[()]]:
         """Activate a tab, updating history and stopping the previous tab's file watcher.
 
         Args:
@@ -164,7 +162,7 @@ class EditorState(rx.State):
         return EditorState.keep_active_tab_content_updated
 
     @rx.event
-    async def open_file(self, file_path: str) -> rx.event.EventSpec | rx.event.EventCallback[Unpack[tuple[()]]] | None:
+    async def open_file(self, file_path: str) -> EventSpec | EventCallback[*tuple[()]] | None:
         """Open a file in the editor.
 
         Args:
@@ -195,9 +193,7 @@ class EditorState(rx.State):
         logger.debug(f"Content of tab {active_tab.id} saved successfully")
 
     @rx.event
-    async def menu_open_file(
-        self, file_path: str
-    ) -> rx.event.EventSpec | rx.event.EventCallback[Unpack[tuple[()]]] | None:
+    async def menu_open_file(self, file_path: str) -> EventSpec | EventCallback[*tuple[()]] | None:
         """Open a file from an absolute path (triggered by native file dialog).
 
         Args:
@@ -223,9 +219,7 @@ class EditorState(rx.State):
         return self._activate_tab(tab)
 
     @rx.event
-    async def menu_open_folder(
-        self, folder_path: str
-    ) -> rx.event.EventSpec | rx.event.EventCallback[Unpack[tuple[()]]] | None:
+    async def menu_open_folder(self, folder_path: str) -> EventSpec | EventCallback[*tuple[()]] | None:
         """Open a folder as the project root (triggered by native folder dialog).
 
         Args:
@@ -293,7 +287,7 @@ class EditorState(rx.State):
             await lsp_module.lsp_client.close_document(uri)
 
     @rx.event
-    async def set_active_tab(self, tab_id: str) -> rx.event.EventCallback[Unpack[tuple[()]]] | None:
+    async def set_active_tab(self, tab_id: str) -> EventCallback[*tuple[()]] | None:
         """Set the active tab by its ID.
 
         Args:
@@ -511,7 +505,7 @@ class EditorState(rx.State):
         self.expanded_folders.add(self.project_root.name)
 
     @rx.event
-    async def open_project(self) -> rx.event.EventSpec | rx.event.EventCallback[Unpack[tuple[()]]] | None:
+    async def open_project(self) -> EventSpec | EventCallback[*tuple[()]] | None:
         """Open a project in the editor."""
         path_str = os.environ.get(INITIAL_PATH_ENV_VAR)
         if path_str is None:
@@ -556,7 +550,7 @@ class EditorState(rx.State):
         await self.set_active_tab(settings_tab.id)
 
     @rx.event
-    async def on_key_down(self, key: str, key_info: rx.event.KeyInputInfo) -> None:
+    async def on_key_down(self, key: str, key_info: KeyInputInfo) -> None:
         """Handle global key down events."""
         logger.debug(f"Key pressed: {key}, Key Info: {key_info}")
         # TODO: make this work in pywebview

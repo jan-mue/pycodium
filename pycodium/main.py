@@ -12,12 +12,12 @@ from pytauri import AppHandle, Manager, RunEvent, builder_factory, context_facto
 from pytauri.ffi.lib import RunEventType
 from pytauri_plugins.dialog import init as init_dialog_plugin
 from reflex import constants
-from reflex.config import environment, get_config
+from reflex.config import environment, get_config, reload_config
 from reflex.istate.manager import reset_disk_state_manager
 from reflex.utils import exec, processes  # noqa: A004
 
 from pycodium import __version__
-from pycodium.constants import INITIAL_PATH_ENV_VAR, PROJECT_ROOT_DIR
+from pycodium.constants import INITIAL_PATH_ENV_VAR, PROJECT_ROOT_DIR, TAURI_ORIGINS
 from pycodium.menu import init_menu
 from pycodium.utils.processes import terminate_or_kill_process_on_port, wait_for_port
 
@@ -63,7 +63,11 @@ def run_reflex_backend(host: str, port: int) -> None:
         *("--factory", exec.get_app_instance_from_file()),
     ]
 
-    extra_env = {environment.REFLEX_SKIP_COMPILE.name: "true"}
+    extra_env = {
+        environment.REFLEX_SKIP_COMPILE.name: "true",
+        environment.REFLEX_SESSION_TOKEN_MODE.name: "off",
+        "REFLEX_CORS_ALLOWED_ORIGINS": ",".join(TAURI_ORIGINS),
+    }
 
     if "GRANIAN_WORKERS" not in os.environ:
         extra_env["GRANIAN_WORKERS"] = str(processes.get_num_workers())
@@ -110,7 +114,7 @@ def run_app_with_tauri(
         config._set_persistent(backend_port=backend_port)  # type: ignore[reportPrivateUsage]
 
     # Reload the config to make sure the env vars are persistent.
-    get_config(reload=True)
+    reload_config()
 
     logger.info(f"Starting Reflex app on port {backend_port}")
     commands = [(run_reflex_backend, backend_host, backend_port)]

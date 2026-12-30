@@ -8,34 +8,35 @@
   "dependencies": {
     "@monaco-editor/react": "4.7.0",
     "@radix-ui/themes": "3.3.0",
-    "@react-router/node": "8.4.0",
+    "@react-router/node": "8.5.5",
     "@tauri-apps/plugin-dialog": "2",
     "isbot": "5.2.2",
     "lucide-react": "1.26.0",
     "mergician": "v2.0.2",
-    "react": "19.2.8",
+    "react": "19.3.1",
     "react-debounce-input": "3.3.0",
-    "react-dom": "19.2.8",
-    "react-error-boundary": "6.1.2",
+    "react-dom": "19.3.1",
+    "react-error-boundary": "6.1.6",
     "react-helmet": "6.1.0",
     "react-resizable-panels": "3.0.6",
-    "react-router": "8.4.0",
-    "socket.io-client": "4.8.3",
+    "react-router": "8.5.5",
+    "socket.io-client": "4.8.4",
     "sonner": "2.0.8",
     "universal-cookie": "8.1.2"
   },
   "devDependencies": {
     "@emotion/react": "11.14.0",
-    "@react-router/dev": "8.4.0",
-    "@react-router/fs-routes": "8.4.0",
-    "autoprefixer": "10.5.4",
-    "postcss": "8.5.26",
-    "postcss-import": "17.0.0",
+    "@react-router/dev": "8.5.5",
+    "@react-router/fs-routes": "8.5.5",
+    "autoprefixer": "10.6.1",
+    "postcss": "8.5.35",
+    "postcss-import": "17.0.1",
     "tailwindcss": "3.4.19",
     "tailwindcss-animate": "1.0.7",
-    "vite": "8.2.2"
+    "vite": "8.3.8"
   },
   "overrides": {
-    "cookie": "1.1.1"
+    "cookie": "1.1.1",
+    "ws": "8.23.0"
   }
 }

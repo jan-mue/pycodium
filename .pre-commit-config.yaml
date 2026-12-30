@@ -10,7 +10,7 @@ repos:
       - id: check-yaml
       - id: mixed-line-ending
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: 38bfb07c0c64c304f47eb52090f8288150c77730 # frozen: v0.17.1
+    rev: 580f4ecf88124e8226fb96231fe92f115d14b339 # frozen: v0.17.8
     hooks:
       - id: ruff-check
         args: [--fix, --exit-non-zero-on-fix]
@@ -19,11 +19,9 @@ repos:
     rev: 57b21406f092110c18776e39b0bda50d37c945c8 # frozen: v2.4.3
     hooks:
       - id: codespell
-        additional_dependencies:
-          - tomli
         args: [--write-changes]
   - repo: https://github.com/python-jsonschema/check-jsonschema
-    rev: 0494aa7fa1314e98913a41227d8f0a515b2c1049 # frozen: 0.38.2
+    rev: 5cd68003238a7d47422b94d96a5fa492667cc92c # frozen: 0.40.0
     hooks:
       - id: check-renovate
   - repo: https://github.com/google/yamlfmt
@@ -35,17 +33,17 @@ repos:
     hooks:
       - id: actionlint
   - repo: https://github.com/tox-dev/pyproject-fmt
-    rev: 50e0f3aee9dc5747a5f173f79a7417403c18dda6 # frozen: v2.30.3
+    rev: 33b740b07329c1bfffaa2831e225b894eb61dccd # frozen: v2.31.6
     hooks:
       - id: pyproject-fmt
   - repo: https://github.com/DavidAnson/markdownlint-cli2
-    rev: 341e2a331ba578029e66c2e01183e7a6b5ca9ab4 # frozen: v0.24.0
+    rev: f9ea9a3fc0aa417e7aa0eef0d2477acbc75278c3 # frozen: v0.25.0
     hooks:
       - id: markdownlint-cli2
         args: [--fix]
         exclude: CHANGELOG\.md|\.agents/
   - repo: https://github.com/astral-sh/uv-pre-commit
-    rev: eeca16c54e09b4d9a848259e46bae14737944348 # frozen: 0.13.5
+    rev: 9c045ec19dc98040ec6b39dc18b1939e9640187a # frozen: 0.14.0
     hooks:
       - id: uv-lock
   - repo: https://github.com/fpgmaas/deptry.git
@@ -54,9 +52,13 @@ repos:
       - id: deptry
         entry: uv run --locked deptry .
   - repo: https://github.com/zizmorcore/zizmor-pre-commit
-    rev: c92afdf2c6ca336aaa8f39e2bd8d48f62dbd8e1f # frozen: v1.31.1
+    rev: c7d31dc612dffdd4d3b2f2b88b9660d3ab057ee8 # frozen: v1.33.1
     hooks:
       - id: zizmor
+  - repo: https://github.com/boostsecurityio/poutine
+    rev: 5816b278bdf32f83d6d0983c7758808d02c48ad0 # frozen: v1.1.7
+    hooks:
+      - id: poutine
   - repo: local
     hooks:
       - id: ast-grep
@@ -65,7 +67,13 @@ repos:
         entry: sg scan --color=never --update-all --report-style=short
         types: [python]
         additional_dependencies:
-          - ast-grep-cli==0.51.0
+          - ast-grep-cli==0.51.4
+      - id: reflex-frontend-pins
+        name: Check Reflex frontend pins
+        language: system
+        entry: uv run --locked python scripts/check_reflex_frontend_pins.py
+        files: ^(pyproject\.toml|uv\.lock|reflex\.lock/package\.json|scripts/check_reflex_frontend_pins\.py)$
+        pass_filenames: false
       - id: pyproject-pinned-deps
         name: Check pyproject dependencies are pinned
         language: pygrep

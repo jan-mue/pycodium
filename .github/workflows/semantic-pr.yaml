@@ -1,13 +1,9 @@
 name: Semantic PR Check
 on:
-  # pull_request_target is safe here because:
-  # 1. No PR code is checked out
-  # 2. Only validates PR title (no code execution from PR)
-  # 3. Minimal permissions (pull-requests: read)
-  # zizmor: ignore[dangerous-triggers]
-  pull_request_target:
+  pull_request:
     types:
       - opened
+      - reopened
       - edited
       - synchronize
 
@@ -19,6 +15,6 @@ jobs:
       pull-requests: read
 
     steps:
-      - uses: amannn/action-semantic-pull-request@48f256284bd46cdaab1048c3721360e808335d50 # v6.1.1
+      - uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6.1.4
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

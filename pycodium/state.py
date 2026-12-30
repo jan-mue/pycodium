@@ -892,20 +892,34 @@ class EditorState(rx.State):
             self.rename_response["request_id"] = request.get("request_id", "")
         logger.debug(f"Updated rename response for file {file_path}, line {line}, column {column}")
 
-    @rx.event
+    @rx.event(background=True)
     async def handle_diagnostics_request(self, request: CompletionRequest) -> None:
-        """Publish language server diagnostics for the current document."""
-        file_path = request.get("file_path")
-        if not file_path:
+        """Wait for diagnostics without blocking typing, navigation or closing the tab."""
+        uri = request.get("file_path")
+        if not uri or uri != self.active_file_uri:
             return
-        uri = (
-            file_path if file_path.startswith("file://") else (self.project_root.parent / file_path).resolve().as_uri()
-        )
+
         client = await self._language_server()
-        await client.open_document(uri, request["text"])
-        self.diagnostics_response = {
-            "request_id": request.get("request_id", ""),
-            "uri": file_path,
-            "items": await client.get_diagnostics(uri),
-            "text": request["text"],
-        }
+        async with self:
+            if (
+                client is not lsp_module.lsp_client
+                or uri != self.active_file_uri
+                or request["text"] != self.editor_content
+            ):
+                return
+            await client.open_document(uri, request["text"])
+
+        items = await client.get_diagnostics(uri)
+        async with self:
+            if (
+                client is not lsp_module.lsp_client
+                or uri != self.active_file_uri
+                or request["text"] != self.editor_content
+            ):
+                return
+            self.diagnostics_response = {
+                "request_id": request.get("request_id", ""),
+                "uri": uri,
+                "items": items,
+                "text": request["text"],
+            }

@@ -2,24 +2,21 @@
 
 from __future__ import annotations
 
-import mimetypes
 import os
 import shutil
 import subprocess
 import sys
 from typing import TYPE_CHECKING
-from urllib.parse import urlparse
 
 import pytest
 from playwright.sync_api import expect
 
-from pycodium.constants import PROJECT_ROOT_DIR
 from tests.helpers import navigate_to_app_with_path, open_file, wait_for_editor_visible
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from playwright.sync_api import Page, Route
+    from playwright.sync_api import Page
     from reflex.testing import AppHarness
 
 CONTENT = '''def greet(name: str) -> str:
@@ -33,21 +30,10 @@ EDITOR = "window.monaco.editor.getEditors()[0]"
 
 @pytest.fixture
 def lsp_page(reflex_web_app: AppHarness, page: Page, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Page:
-    def serve_monaco(route: Route) -> None:
-        # Serve the installed, unmodified Monaco assets without requiring CDN access.
-        relative = urlparse(route.request.url).path.split("/min/vs/", 1)[1]
-        asset = PROJECT_ROOT_DIR / ".web/node_modules/monaco-editor/min/vs" / relative
-        route.fulfill(
-            path=asset,
-            content_type=mimetypes.guess_type(str(asset))[0] or "application/javascript",
-            headers={"Access-Control-Allow-Origin": "*"},
-        )
-
-    page.route("https://cdn.jsdelivr.net/npm/monaco-editor@*/min/vs/**", serve_monaco)
     (tmp_path / "main.py").write_text(CONTENT)
     navigate_to_app_with_path(reflex_web_app, page, tmp_path, monkeypatch)
     open_file(page, "main.py")
-    wait_for_editor_visible(page)
+    wait_for_editor_visible(page, timeout=30000)
     page.wait_for_function("window.monaco?.editor.getEditors().length > 0")
     return page
 
@@ -79,8 +65,7 @@ def test_completion(lsp_page: Page) -> None:
     lsp_page.evaluate(f"{EDITOR}.setValue('import os\\nos.pa')")
     action(lsp_page, "editor.action.triggerSuggest", 2, 6)
     suggestions = lsp_page.locator(".suggest-widget.visible")
-    expect(suggestions).to_be_visible(timeout=15000)
-    expect(suggestions).to_contain_text("path")
+    expect(suggestions).to_contain_text("path", timeout=15000)
 
 
 def test_definition(lsp_page: Page) -> None:
@@ -148,6 +133,11 @@ def test_uv_project_environment_is_refreshed_and_selected(
     lsp_page.keyboard.press("Escape")
     expect(lsp_page.locator("#command-palette-container")).not_to_be_visible()
 
+    lsp_page.evaluate(f"{EDITOR}.setValue({CONTENT!r} + '\\nimport only_in_selected_env')")
+    missing_import = """window.monaco.editor.getModelMarkers({owner: 'basedpyright'})
+        .some(m => m.message.includes('only_in_selected_env') && m.message.includes('could not be resolved'))"""
+    lsp_page.wait_for_function(missing_import, timeout=20000)
+
     uv = shutil.which("uv")
     assert uv is not None
     environment = tmp_path / ".venv"
@@ -158,6 +148,8 @@ def test_uv_project_environment_is_refreshed_and_selected(
         text=True,
         check=True,
     )
+    packages = next(environment.rglob("site-packages"))
+    (packages / "only_in_selected_env.py").write_text("value = 1")
     python = environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
     lsp_page.locator("#status-bar-interpreter").click()
@@ -171,4 +163,5 @@ def test_uv_project_environment_is_refreshed_and_selected(
     expect(lsp_page.locator("#command-palette-container")).not_to_be_visible()
     action(lsp_page, "editor.action.showHover", 5, 11)
     expect(lsp_page.locator(".monaco-hover-content").first).to_contain_text("Greet a person", timeout=15000)
+    lsp_page.wait_for_function(f"!({missing_import})", timeout=20000)
     assert "Error transforming event payload" not in caplog.text

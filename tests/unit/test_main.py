@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import os
 from typing import TYPE_CHECKING
 
+import pytest
 from inline_snapshot import snapshot
 from pytauri import AppHandle, RunEvent
 
@@ -17,6 +19,12 @@ if TYPE_CHECKING:
     from pytauri.ffi.lib import RunEventType
     from pytest_mock import MockerFixture
     from typer.testing import CliRunner
+
+
+@pytest.fixture(autouse=True)
+def isolate_cli_environment(mocker: MockerFixture) -> None:
+    """Do not leak the CLI's backend-only mode or initial path into browser tests."""
+    mocker.patch.dict(os.environ, {})
 
 
 def test_cli_prints_version(runner: CliRunner) -> None:

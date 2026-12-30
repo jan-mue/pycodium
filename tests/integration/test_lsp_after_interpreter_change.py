@@ -1,16 +1,4 @@
-"""Integration tests for LSP functionality after changing Python interpreter.
-
-These tests verify that the LSP features continue to work correctly after
-switching the Python interpreter via the command palette. This tests the
-critical "IDE experience" loop:
-- Go-to-definition (textDocument/definition via textDocument/declaration)
-
-These correspond to Monaco's registerDeclarationProvider which is currently
-the most reliable LSP feature.
-
-Note: Hover and completions tests are skipped due to pre-existing issues
-with the Reflex frontend integration.
-"""
+"""Exercise navigation and file opening after interpreter changes."""
 
 from __future__ import annotations
 
@@ -20,6 +8,7 @@ import pytest
 from playwright.sync_api import expect
 
 from tests.helpers import (
+    check_definition,
     navigate_to_app_with_path,
     open_file,
     wait_for_editor_visible,
@@ -72,17 +61,14 @@ def _select_python_interpreter(page: Page) -> None:
         page: Playwright page instance.
     """
     page.keyboard.press("Meta+Shift+p")
-    page.wait_for_timeout(500)
 
     input_field = page.locator("#command-palette-input")
     expect(input_field).to_be_visible(timeout=5000)
     input_field.fill("Python: Select")
-    page.wait_for_timeout(500)
 
     python_command = page.locator("#command-select-python")
     expect(python_command).to_be_visible(timeout=5000)
     python_command.click()
-    page.wait_for_timeout(2000)
 
     interpreter_list = page.locator("#interpreter-list")
     expect(interpreter_list).to_be_visible(timeout=15000)
@@ -90,112 +76,33 @@ def _select_python_interpreter(page: Page) -> None:
     first_interpreter = interpreter_list.locator(".command-palette-item").first
     expect(first_interpreter).to_be_visible(timeout=5000)
     first_interpreter.click()
-    page.wait_for_timeout(3000)
+
+    expect(page.locator("#command-palette-container")).not_to_be_visible(timeout=15000)
 
 
-class TestLSPAfterInterpreterChange:
-    """Tests for LSP functionality after changing Python interpreter."""
+@pytest.mark.parametrize(("usage", "definition"), [(20, 4), (21, 9)])
+def test_definition_after_interpreter_change(
+    reflex_web_app: AppHarness,
+    page: Page,
+    lsp_interpreter_test_folder: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    usage: int,
+    definition: int,
+) -> None:
+    navigate_to_app_with_path(reflex_web_app, page, lsp_interpreter_test_folder, monkeypatch)
+    open_file(page, "main.py")
+    wait_for_editor_visible(page, timeout=15000)
+    _select_python_interpreter(page)
+    check_definition(page, usage, definition)
 
-    def test_go_to_definition_works_after_interpreter_change(
-        self, reflex_web_app: AppHarness, page: Page, lsp_interpreter_test_folder: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Test that go-to-definition works after changing the Python interpreter.
 
-        This is the main test that verifies:
-        1. The app loads correctly
-        2. A Python file can be opened
-        3. The interpreter can be changed via command palette
-        4. LSP go-to-definition still works after the interpreter change
-        """
-        page = navigate_to_app_with_path(reflex_web_app, page, lsp_interpreter_test_folder, monkeypatch)
-        page.wait_for_timeout(3000)
-
-        open_file(page, "main.py")
-        wait_for_editor_visible(page, timeout=15000)
-        page.wait_for_timeout(5000)
-
-        _select_python_interpreter(page)
-
-        command_palette = page.locator("#command-palette-container")
-        expect(command_palette).not_to_be_visible(timeout=5000)
-        page.wait_for_timeout(3000)
-
-        editor = page.locator(".monaco-editor")
-        editor.click()
-        page.wait_for_timeout(500)
-
-        page.keyboard.press("Meta+g")
-        page.wait_for_timeout(300)
-        page.keyboard.type("20")
-        page.keyboard.press("Enter")
-        page.wait_for_timeout(500)
-
-        page.keyboard.press("Home")
-        for _ in range(9):
-            page.keyboard.press("ArrowRight")
-
-        page.keyboard.press("F12")
-        page.wait_for_timeout(3000)
-
-        def_line = page.locator(".view-line:has-text('def greet(name: str)')")
-        expect(def_line).to_be_visible(timeout=5000)
-
-    def test_file_opens_after_interpreter_change(
-        self, reflex_web_app: AppHarness, page: Page, lsp_interpreter_test_folder: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Test that files open correctly after changing the Python interpreter.
-
-        This is a basic smoke test to ensure the interpreter change doesn't
-        break basic file operations.
-        """
-        page = navigate_to_app_with_path(reflex_web_app, page, lsp_interpreter_test_folder, monkeypatch)
-        page.wait_for_timeout(3000)
-
-        _select_python_interpreter(page)
-
-        command_palette = page.locator("#command-palette-container")
-        expect(command_palette).not_to_be_visible(timeout=5000)
-        page.wait_for_timeout(2000)
-
-        open_file(page, "main.py")
-        wait_for_editor_visible(page, timeout=15000)
-
-        def_greet = page.locator(".view-line:has-text('def greet')")
-        expect(def_greet).to_be_visible(timeout=10000)
-
-    def test_go_to_class_definition_works_after_interpreter_change(
-        self, reflex_web_app: AppHarness, page: Page, lsp_interpreter_test_folder: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Test that go-to-definition for classes works after interpreter change."""
-        page = navigate_to_app_with_path(reflex_web_app, page, lsp_interpreter_test_folder, monkeypatch)
-        page.wait_for_timeout(3000)
-
-        open_file(page, "main.py")
-        wait_for_editor_visible(page, timeout=15000)
-        page.wait_for_timeout(5000)
-
-        _select_python_interpreter(page)
-
-        command_palette = page.locator("#command-palette-container")
-        expect(command_palette).not_to_be_visible(timeout=5000)
-        page.wait_for_timeout(3000)
-
-        editor = page.locator(".monaco-editor")
-        editor.click()
-        page.wait_for_timeout(500)
-
-        page.keyboard.press("Meta+g")
-        page.wait_for_timeout(300)
-        page.keyboard.type("21")
-        page.keyboard.press("Enter")
-        page.wait_for_timeout(500)
-
-        page.keyboard.press("Home")
-        for _ in range(7):
-            page.keyboard.press("ArrowRight")
-
-        page.keyboard.press("F12")
-        page.wait_for_timeout(3000)
-
-        class_def = page.locator(".view-line:has-text('class Calculator')")
-        expect(class_def).to_be_visible(timeout=5000)
+def test_file_opens_after_interpreter_change(
+    reflex_web_app: AppHarness, page: Page, lsp_interpreter_test_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    navigate_to_app_with_path(reflex_web_app, page, lsp_interpreter_test_folder, monkeypatch)
+    expect(page.locator(".file-item").first).to_be_visible(timeout=15000)
+    _select_python_interpreter(page)
+    open_file(page, "main.py")
+    wait_for_editor_visible(page, timeout=15000)
+    expect(page.locator(".view-line:has-text('def greet')")).to_be_visible(timeout=10000)

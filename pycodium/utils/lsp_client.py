@@ -223,7 +223,8 @@ class BasedPyrightLSPClient:
         if self.documents.pop(uri, None) is None:
             return
         self.diagnostics.pop(uri, None)
-        self.diagnostic_events.pop(uri, None)
+        if event := self.diagnostic_events.pop(uri, None):
+            event.set()
         params = {"textDocument": {"uri": uri}}
         await self._send_notification("textDocument/didClose", params)
 

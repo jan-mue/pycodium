@@ -21,3 +21,9 @@ def reflex_web_app() -> Generator[AppHarness, None, None]:
     """Start the PyCodium Reflex app for the test session."""
     with AppHarness.create(root=PROJECT_ROOT_DIR) as harness:
         yield harness
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Finish asyncio tests before sync Playwright starts its session-long event loop."""
+    items.sort(key=lambda item: item.get_closest_marker("asyncio") is None)

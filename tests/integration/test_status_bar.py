@@ -39,7 +39,7 @@ def status_bar_page(
 ) -> Page:
     """Navigate to the app for status bar testing."""
     page = navigate_to_app_with_path(reflex_web_app, page, status_bar_test_folder, monkeypatch)
-    page.wait_for_timeout(3000)
+    expect(page.locator(".file-item").first).to_be_visible(timeout=15000)
     return page
 
 
@@ -62,7 +62,6 @@ class TestStatusBar:
         expect(interpreter_selector).to_be_visible(timeout=5000)
 
         interpreter_selector.click()
-        status_bar_page.wait_for_timeout(1000)
 
         interpreter_list = status_bar_page.locator("#interpreter-list")
         expect(interpreter_list).to_be_visible(timeout=15000)
@@ -79,7 +78,6 @@ class TestStatusBarLanguage:
         file_item = status_bar_page.locator(".file-item:has-text('main.py')")
         expect(file_item).to_be_visible(timeout=10000)
         file_item.click()
-        status_bar_page.wait_for_timeout(1000)
 
         language_display = status_bar_page.locator("#status-bar-language")
         expect(language_display).to_be_visible(timeout=5000)
@@ -101,7 +99,6 @@ class TestStatusBarInterpreterSelection:
         first_interpreter = interpreter_list.locator(".command-palette-item").first
         expect(first_interpreter).to_be_visible(timeout=5000)
         first_interpreter.click()
-        status_bar_page.wait_for_timeout(2000)
 
         command_palette_overlay = status_bar_page.locator("#command-palette-overlay")
         expect(command_palette_overlay).not_to_be_visible(timeout=5000)

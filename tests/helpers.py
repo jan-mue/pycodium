@@ -211,3 +211,21 @@ def navigate_to_app(harness: AppHarness, page: Page, *, timeout: int = 60000) ->
     page.goto(harness.frontend_url, timeout=timeout)
     page.wait_for_load_state("networkidle", timeout=timeout)
     return page
+
+
+def check_definition(page: Page, usage: int, definition: int) -> None:
+    """Verify F12 moves the cursor from a symbol usage to its definition."""
+    page.evaluate(
+        """line => {
+            const editor = window.monaco.editor.getEditors()[0];
+            editor.focus();
+            editor.setPosition({lineNumber: line, column: 11});
+        }""",
+        usage,
+    )
+    page.keyboard.press("F12")
+    page.wait_for_function(
+        "line => window.monaco.editor.getEditors()[0].getPosition().lineNumber === line",
+        arg=definition,
+        timeout=15000,
+    )

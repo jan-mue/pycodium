@@ -30,7 +30,7 @@ from pycodium.models.tabs import EditorTab
 from pycodium.utils import lsp_client as lsp_module
 from pycodium.utils.detect_encoding import decode
 from pycodium.utils.detect_lang import detect_programming_language
-from pycodium.utils.lsp_client import get_lsp_client
+from pycodium.utils.lsp_client import BasedPyrightLSPClient, get_lsp_client
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +50,9 @@ class EditorState(rx.State):
     completion_response: dict[str, Any] = {}
     diagnostics_response: dict[str, Any] = {}
     hover_info: dict[str, Any] = {}
+    python_path: str = ""
+    workspace_version: int = 0
+    definition_response: dict[str, Any] = {}
     declaration_response: dict[str, Any] = {}
     signature_help_response: dict[str, Any] = {}
     reference_response: dict[str, Any] = {}
@@ -139,12 +142,25 @@ class EditorState(rx.State):
         )
         self.tabs.append(tab)
         logger.debug(f"Created tab {tab.id} for {file_path}")
-        lsp_client = await get_lsp_client()
-        uri = (
-            file_path if file_path.startswith("file://") else (self.project_root.parent / file_path).resolve().as_uri()
-        )
-        await lsp_client.open_document(uri, content, language_id=tab.language)
         return tab
+
+    @rx.event
+    async def set_python_interpreter(self, interpreter: str) -> None:
+        """Publish the new interpreter only once its server is ready."""
+        await self._language_server(interpreter)
+        self.python_path = interpreter
+
+    async def _language_server(self, interpreter: str = "") -> BasedPyrightLSPClient:
+        """Start language services lazily and preserve unsaved Python tabs on restart."""
+        return await get_lsp_client(
+            self.project_root,
+            interpreter or self.python_path or None,
+            (
+                ((self.project_root.parent / tab.path).resolve().as_uri(), tab.content)
+                for tab in self.tabs
+                if tab.language == "python" and not tab.is_special
+            ),
+        )
 
     def _activate_tab(self, tab: EditorTab) -> EventCallback[*tuple[()]]:
         """Activate a tab, updating history and stopping the previous tab's file watcher.
@@ -282,7 +298,7 @@ class EditorState(rx.State):
             logger.debug("No previous tab to switch to, setting active tab to None")
             self.active_tab_id = None
 
-        if tab and not tab.is_special and lsp_module.lsp_client is not None:
+        if tab and tab.language == "python" and not tab.is_special and lsp_module.lsp_client is not None:
             uri = (self.project_root.parent / tab.path).resolve().as_uri()
             await lsp_module.lsp_client.close_document(uri)
 
@@ -498,6 +514,12 @@ class EditorState(rx.State):
         Args:
             path: The path to set as the project root.
         """
+        path = await path.absolute()
+        if self.project_root != Path(path):
+            self.workspace_version += 1
+            for tab in self.tabs:
+                if not tab.is_special:
+                    tab.path = str(self.project_root.parent / tab.path)
         self.project_root = Path(path)
         self.expanded_folders.clear()
         self.file_tree = await self._build_file_tree(AsyncPath(self.project_root))
@@ -600,7 +622,7 @@ class EditorState(rx.State):
             self.completion_response["request_id"] = request.get("request_id", "")
             return
 
-        lsp_client = await get_lsp_client()
+        lsp_client = await self._language_server()
         uri = (
             file_path if file_path.startswith("file://") else (self.project_root.parent / file_path).resolve().as_uri()
         )
@@ -641,7 +663,7 @@ class EditorState(rx.State):
             self.hover_info = {}
             self.hover_info["request_id"] = request.get("request_id", "")
             return
-        lsp_client = await get_lsp_client()
+        lsp_client = await self._language_server()
         uri = (
             file_path if file_path.startswith("file://") else (self.project_root.parent / file_path).resolve().as_uri()
         )
@@ -672,60 +694,30 @@ class EditorState(rx.State):
     @rx.event
     async def handle_declaration_request(self, request: DeclarationRequest) -> None:
         """Handle declaration requests from the editor using the basedpyright LSP server."""
-        text = request.get("text", "")
-        position = request.get("position", {})
-        line = position.get("line", 0)
-        column = position.get("column", 0)
+        self.declaration_response = await self._navigation_response(request, definition=False)
+
+    @rx.event
+    async def handle_definition_request(self, request: DeclarationRequest) -> None:
+        """Find the definition, which may differ from the declaration."""
+        self.definition_response = await self._navigation_response(request, definition=True)
+
+    async def _navigation_response(self, request: DeclarationRequest, *, definition: bool) -> dict[str, Any]:
+        request_id = request.get("request_id", "")
         file_path = request.get("file_path")
-
         if not file_path or file_path.startswith("inmemory://"):
-            active_tab = self.active_tab
-            if active_tab and active_tab.path:
-                file_path = active_tab.path
-
-        logger.debug(f"Received declaration request for file {file_path}, line {line}, column {column}")
+            file_path = self.active_file_uri
         if not file_path:
-            logger.warning("No file path available for declaration request, returning empty results")
-            self.declaration_response = {"items": []}
-            self.declaration_response["request_id"] = request.get("request_id", "")
-            return
-        lsp_client = await get_lsp_client()
+            return {"request_id": request_id, "items": []}
         uri = (
             file_path if file_path.startswith("file://") else (self.project_root.parent / file_path).resolve().as_uri()
         )
-        await lsp_client.open_document(uri, text)
-        declaration = await lsp_client.get_declaration(uri, line, column)
-
-        def lsp_to_monaco_location(item: dict[str, Any]) -> dict[str, Any]:
-            """Convert LSP location to Monaco location format.
-
-            LSP uses 0-indexed line/character with format:
-            { uri, range: { start: { line, character }, end: { line, character } } }
-
-            Monaco uses 1-indexed lineNumber/column with format:
-            { uri, range: { startLineNumber, startColumn, endLineNumber, endColumn } }
-            """
-            lsp_range = item.get("range", {})
-            start = lsp_range.get("start", {})
-            end = lsp_range.get("end", {})
-            return {
-                "uri": item.get("uri", uri),
-                "range": {
-                    "startLineNumber": start.get("line", 0) + 1,
-                    "startColumn": start.get("character", 0) + 1,
-                    "endLineNumber": end.get("line", 0) + 1,
-                    "endColumn": end.get("character", 0) + 1,
-                },
-            }
-
-        locations = []
-        if isinstance(declaration, list):
-            locations = [lsp_to_monaco_location(item) for item in declaration if isinstance(item, dict)]
-        elif isinstance(declaration, dict):
-            locations = [lsp_to_monaco_location(declaration)]
-        self.declaration_response = {"items": locations}
-        self.declaration_response["request_id"] = request.get("request_id", "")
-        logger.debug(f"Updated declaration response for file {file_path}, line {line}, column {column}")
+        client = await self._language_server()
+        await client.open_document(uri, request["text"])
+        position = request["position"]
+        lookup = client.get_definition if definition else client.get_declaration
+        result = await lookup(uri, position["line"], position["column"])
+        items = result if isinstance(result, list) else [result] if result else []
+        return {"request_id": request_id, "items": items}
 
     @rx.event
     async def handle_signature_help_request(self, request: SignatureHelpRequest) -> None:
@@ -747,7 +739,7 @@ class EditorState(rx.State):
             self.signature_help_response["request_id"] = request.get("request_id", "")
             return
 
-        lsp_client = await get_lsp_client()
+        lsp_client = await self._language_server()
         uri = (
             file_path if file_path.startswith("file://") else (self.project_root.parent / file_path).resolve().as_uri()
         )
@@ -798,7 +790,7 @@ class EditorState(rx.State):
             self.reference_response["request_id"] = request.get("request_id", "")
             return
 
-        lsp_client = await get_lsp_client()
+        lsp_client = await self._language_server()
         uri = (
             file_path if file_path.startswith("file://") else (self.project_root.parent / file_path).resolve().as_uri()
         )
@@ -845,7 +837,7 @@ class EditorState(rx.State):
             self.prepare_rename_response["request_id"] = request.get("request_id", "")
             return
 
-        lsp_client = await get_lsp_client()
+        lsp_client = await self._language_server()
         uri = (
             file_path if file_path.startswith("file://") else (self.project_root.parent / file_path).resolve().as_uri()
         )
@@ -885,7 +877,7 @@ class EditorState(rx.State):
             self.rename_response["request_id"] = request.get("request_id", "")
             return
 
-        lsp_client = await get_lsp_client()
+        lsp_client = await self._language_server()
         uri = (
             file_path if file_path.startswith("file://") else (self.project_root.parent / file_path).resolve().as_uri()
         )
@@ -909,7 +901,7 @@ class EditorState(rx.State):
         uri = (
             file_path if file_path.startswith("file://") else (self.project_root.parent / file_path).resolve().as_uri()
         )
-        client = await get_lsp_client()
+        client = await self._language_server()
         await client.open_document(uri, request["text"])
         self.diagnostics_response = {
             "request_id": request.get("request_id", ""),

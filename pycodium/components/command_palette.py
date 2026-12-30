@@ -7,7 +7,7 @@ including file operations, editor commands, and Python interpreter selection.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 import reflex as rx
 
@@ -15,7 +15,6 @@ from pycodium.components.hotkey_watcher import GlobalHotkeyWatcher
 
 if TYPE_CHECKING:
     from reflex.event import EventCallback
-    from typing_extensions import Unpack
 
 
 @dataclass
@@ -48,32 +47,9 @@ COMMANDS: list[CommandItem] = [
 ]
 
 
-def command_palette_item(
-    command: CommandItem,
-    on_select: EventCallback[Unpack[tuple[()]]],
-    is_selected: bool,
-) -> rx.Component:
-    """Render a single command palette item."""
-    return rx.el.div(
-        rx.el.div(
-            rx.icon(command.icon, size=16) if command.icon else rx.fragment(),
-            rx.el.span(command.label, class_name="ml-2"),
-            class_name="flex items-center",
-        ),
-        rx.el.span(command.shortcut, class_name="text-xs text-muted-foreground") if command.shortcut else rx.fragment(),
-        class_name=rx.cond(
-            is_selected,
-            "command-palette-item bg-pycodium-highlight",
-            "command-palette-item",
-        ),
-        on_click=on_select,
-        id=f"command-{command.id}",
-    )
-
-
 def command_palette_overlay(
     is_open: bool,
-    on_close: EventCallback[Unpack[tuple[()]]],
+    on_close: EventCallback[*tuple[()]],
 ) -> rx.Component:
     """Render the command palette overlay (backdrop)."""
     return rx.cond(
@@ -113,11 +89,7 @@ def command_palette_list(
     return rx.el.div(
         rx.foreach(
             filtered_ids,
-            lambda cmd_id, idx: rx.cond(
-                rx.Var.create(True),
-                command_palette_item_by_id(cmd_id, idx, selected_index, on_select),
-                rx.fragment(),
-            ),
+            lambda cmd_id, idx: command_palette_item_by_id(cmd_id, idx, selected_index, on_select),
         ),
         class_name="max-h-[300px] overflow-y-auto py-1",
         id="command-palette-list",
@@ -152,42 +124,11 @@ def command_palette_item_by_id(
             ),
         )
 
-    return cast(rx.Component, rx.match(cmd_id, *[make_cmd_item(cmd) for cmd in COMMANDS], rx.fragment()))
-
-
-def python_interpreter_item(
-    path: rx.Var[str],
-    version: rx.Var[str],
-    is_selected: bool,
-    on_select: EventCallback[str],
-) -> rx.Component:
-    """Render a Python interpreter selection item."""
-    return rx.el.div(
-        rx.el.div(
-            rx.icon("terminal", size=16),
-            rx.el.div(
-                rx.el.span(version, class_name="font-medium"),
-                rx.el.span(path, class_name="text-xs text-muted-foreground ml-2"),
-                class_name="ml-2",
-            ),
-            class_name="flex items-center",
-        ),
-        rx.cond(
-            is_selected,
-            rx.icon("check", size=16, class_name="text-green-500"),
-            rx.fragment(),
-        ),
-        class_name=rx.cond(
-            is_selected,
-            "command-palette-item bg-pycodium-highlight",
-            "command-palette-item",
-        ),
-        on_click=lambda: on_select(path),
-        id=f"interpreter-{path}",
-    )
+    return rx.match(cmd_id, *[make_cmd_item(cmd) for cmd in COMMANDS], rx.fragment())
 
 
 def command_palette(
+    *,
     is_open: bool,
     search_query: str,
     filtered_command_ids: list[str],
@@ -195,7 +136,7 @@ def command_palette(
     mode: str,
     python_interpreters: list[dict[str, str]] | rx.Var[list[dict[str, str]]],
     current_interpreter: str,
-    on_close: EventCallback[Unpack[tuple[()]]],
+    on_close: EventCallback[*tuple[()]],
     on_search_change: EventCallback[str],
     on_key_down: EventCallback[str, rx.event.KeyInputInfo],
     on_select_command: EventCallback[str],

@@ -12,6 +12,7 @@ from pycodium.state import EditorState
     [
         ("completion", "completion_response"),
         ("hover", "hover_info"),
+        ("definition", "definition_response"),
         ("declaration", "declaration_response"),
         ("signature_help", "signature_help_response"),
         ("reference", "reference_response"),

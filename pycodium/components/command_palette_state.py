@@ -4,14 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from pathlib import Path
 
 import reflex as rx
-from typing_extensions import Unpack
 
 from pycodium.components.command_palette import COMMANDS
 from pycodium.state import EditorState
-from pycodium.utils import lsp_client as lsp_module
 from pycodium.utils.python_interpreters import discover_python_interpreters
 
 logger = logging.getLogger(__name__)
@@ -81,7 +78,7 @@ class CommandPaletteState(rx.State):
     @rx.event
     async def handle_key_down(
         self, key: str, _key_info: rx.event.KeyInputInfo
-    ) -> rx.event.EventSpec | rx.event.EventCallback[Unpack[tuple[()]]] | None:
+    ) -> rx.event.EventSpec | rx.event.EventCallback[*tuple[()]] | None:
         """Handle keyboard navigation in the command palette.
 
         Args:
@@ -108,7 +105,7 @@ class CommandPaletteState(rx.State):
         if key == "Enter":
             return await self._execute_selected()
 
-    async def _execute_selected(self) -> rx.event.EventSpec | rx.event.EventCallback[Unpack[tuple[()]]] | None:
+    async def _execute_selected(self) -> rx.event.EventSpec | rx.event.EventCallback[*tuple[()]] | None:
         """Execute the currently selected item."""
         if self.mode == "commands" and 0 <= self.selected_index < len(self.filtered_command_ids):
             cmd_id = self.filtered_command_ids[self.selected_index]
@@ -118,9 +115,7 @@ class CommandPaletteState(rx.State):
             return await self.select_interpreter(interp["path"])
 
     @rx.event
-    async def select_command(
-        self, command_id: str
-    ) -> rx.event.EventSpec | rx.event.EventCallback[Unpack[tuple[()]]] | None:
+    async def select_command(self, command_id: str) -> rx.event.EventSpec | rx.event.EventCallback[*tuple[()]] | None:
         """Execute a command by its ID."""
         logger.info(f"Executing command: {command_id}")
 
@@ -137,9 +132,7 @@ class CommandPaletteState(rx.State):
         self.selected_index = 0
         await self._discover_python_interpreters()
 
-    def _get_command_action(
-        self, command_id: str
-    ) -> rx.event.EventSpec | rx.event.EventCallback[Unpack[tuple[()]]] | None:
+    def _get_command_action(self, command_id: str) -> rx.event.EventSpec | rx.event.EventCallback[*tuple[()]] | None:
         """Get the action for a command ID."""
         state_actions = {
             "toggle-sidebar": EditorState.toggle_sidebar,
@@ -181,7 +174,7 @@ class CommandPaletteState(rx.State):
     @rx.event
     async def select_interpreter(
         self, interpreter_path: str
-    ) -> rx.event.EventSpec | rx.event.EventCallback[Unpack[tuple[()]]] | None:
+    ) -> rx.event.EventSpec | rx.event.EventCallback[*tuple[()]] | None:
         """Select a Python interpreter and restart the LSP server."""
         logger.info(f"Selecting Python interpreter: {interpreter_path}")
 
@@ -190,27 +183,14 @@ class CommandPaletteState(rx.State):
             self.current_interpreter = interpreter_path
             await self.close_command_palette()
             return rx.toast.success(f"Python interpreter set to: {interpreter_path}")
-        except (OSError, RuntimeError, asyncio.TimeoutError) as e:
+        except (TimeoutError, OSError, RuntimeError) as e:
             logger.error(f"Failed to set Python interpreter: {e}")
             return rx.toast.error(f"Failed to set interpreter: {e}")
 
     async def _restart_lsp_with_interpreter(self, interpreter_path: str) -> None:
         """Restart the LSP server with the specified Python interpreter."""
-        interpreter_dir = Path(interpreter_path).parent
-        langserver_path = interpreter_dir / "basedpyright-langserver"
-        langserver_path_str = str(langserver_path) if langserver_path.exists() else "basedpyright-langserver"
-
-        candidate = lsp_module.BasedPyrightLSPClient(server_path=langserver_path_str, python_path=interpreter_path)
-        await candidate.start_server()
-        previous = lsp_module.lsp_client
-        try:
-            if previous is not None:
-                await previous.stop_server()
-        except (OSError, RuntimeError, asyncio.TimeoutError, asyncio.CancelledError):
-            await candidate.stop_server()
-            raise
-        lsp_module.lsp_client = candidate
-        logger.info(f"LSP server restarted with interpreter: {interpreter_path}")
+        editor = await self.get_state(EditorState)
+        await editor.set_python_interpreter(interpreter_path)
 
     async def _discover_python_interpreters(self) -> None:
         """Refresh interpreters for the project currently open in the editor."""
@@ -234,77 +214,10 @@ class CommandPaletteState(rx.State):
 
     @rx.var
     def interpreter_display(self) -> str:
-        """Get formatted interpreter display for the status bar.
-
-        Returns:
-            Formatted string like 'uv (.venv) (Python 3.12)'.
-        """
+        """Show the discovered version and environment name on every platform."""
         if not self.current_interpreter:
             return "Select Interpreter"
-
-        path = self.current_interpreter
-        parts = path.split("/")
-
-        python_version = self._extract_python_version(parts)
-
-        package_manager, venv_name = self._detect_venv_info(path, parts)
-
-        display_parts = []
-
-        if package_manager:
-            display_parts.append(package_manager)
-
-        if venv_name:
-            display_parts.append(f"({venv_name})")
-
-        version_str = f"(Python {python_version})" if python_version else "(Python)"
-        display_parts.append(version_str)
-
-        return " ".join(display_parts) if display_parts else "Python"
-
-    def _extract_python_version(self, parts: list[str]) -> str:
-        """Extract Python version from path parts."""
-        if not parts:
-            return ""
-        name = parts[-1]
-        if name.startswith("python"):
-            version = name.replace("python", "")
-            return version if version else ""
-        return ""
-
-    def _detect_venv_info(self, path: str, parts: list[str]) -> tuple[str, str]:
-        """Detect package manager and venv name from path."""
-        package_manager = ""
-        venv_name = ""
-
-        if ".venv" not in path and "venv" not in path and "envs" not in path:
-            return package_manager, venv_name
-
-        for i, part in enumerate(parts):
-            if part in (".venv", "venv"):
-                venv_name = part
-                break
-            if part == "envs" and i + 1 < len(parts):
-                venv_name = parts[i + 1]
-                break
-
-        path_lower = path.lower()
-        package_manager_patterns = [
-            (".venv", "uv"),
-            ("conda", "conda"),
-            ("miniconda", "conda"),
-            ("mamba", "mamba"),
-            ("pyenv", "pyenv"),
-            ("poetry", "poetry"),
-            ("pipenv", "pipenv"),
-        ]
-
-        for pattern, manager in package_manager_patterns:
-            if pattern in path_lower:
-                package_manager = manager
-                break
-
-        if not package_manager and venv_name:
-            package_manager = "venv"
-
-        return package_manager, venv_name
+        for interpreter in self.python_interpreters:
+            if interpreter["path"] == self.current_interpreter:
+                return interpreter["version"]
+        return self.current_interpreter

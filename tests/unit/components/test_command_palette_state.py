@@ -51,6 +51,7 @@ async def test_failed_switch_keeps_working_interpreter(mocker: MockerFixture) ->
     state = CommandPaletteState()
     state.current_interpreter = "/working/python"
     state.is_open = True
+    mocker.patch.object(CommandPaletteState, "get_state", new_callable=mocker.AsyncMock, return_value=EditorState())
     previous = mocker.Mock()
     previous.stop_server = mocker.AsyncMock()
     mocker.patch.object(lsp_module, "lsp_client", previous)
@@ -67,6 +68,7 @@ async def test_failed_switch_keeps_working_interpreter(mocker: MockerFixture) ->
 
 async def test_switch_starts_candidate_before_stopping_previous(mocker: MockerFixture) -> None:
     state = CommandPaletteState()
+    mocker.patch.object(CommandPaletteState, "get_state", new_callable=mocker.AsyncMock, return_value=EditorState())
     previous = mocker.Mock()
     previous.stop_server = mocker.AsyncMock()
     mocker.patch.object(lsp_module, "lsp_client", previous)
@@ -87,6 +89,7 @@ async def test_switch_starts_candidate_before_stopping_previous(mocker: MockerFi
 async def test_failed_previous_cleanup_reaps_candidate(mocker: MockerFixture) -> None:
     state = CommandPaletteState()
     state.current_interpreter = "/working/python"
+    mocker.patch.object(CommandPaletteState, "get_state", new_callable=mocker.AsyncMock, return_value=EditorState())
     previous = mocker.Mock()
     previous.stop_server = mocker.AsyncMock(side_effect=OSError("termination failed"))
     mocker.patch.object(lsp_module, "lsp_client", previous)

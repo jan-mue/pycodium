@@ -1,8 +1,6 @@
 """Models for Monaco editor completion and hover requests."""
 
-from typing import TypedDict
-
-from typing_extensions import NotRequired
+from typing import NotRequired, TypedDict
 
 
 class Position(TypedDict):

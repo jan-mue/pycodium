@@ -109,10 +109,10 @@ async def test_update_tab_content(state: EditorState) -> None:
     assert tab.content == "def"
 
 
-def test_open_project_no_initial_path(state: EditorState, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_open_project_no_initial_path(state: EditorState, monkeypatch: pytest.MonkeyPatch) -> None:
     """Test that open_project with no initial path opens empty IDE."""
     monkeypatch.delenv(INITIAL_PATH_ENV_VAR, raising=False)
-    state.open_project()
+    await state.open_project()
     assert state.file_tree is None
     assert len(state.expanded_folders) == 0
 
@@ -525,3 +525,49 @@ async def test_closing_tab_notifies_existing_server(state: EditorState, mocker: 
     client.close_document.assert_awaited_once_with((tmp_path / "a file.py").as_uri())
     assert not state.tabs
     assert state.active_tab_id is None
+
+
+async def test_switch_reopens_unsaved_python_tabs_only(
+    state: EditorState, mocker: MockerFixture, tmp_path: Path
+) -> None:
+    state.project_root = tmp_path
+    for filename in ("first.py", "second.py", "notes.json"):
+        (tmp_path / filename).write_text("1")
+        await state.open_file(str(tmp_path / filename))
+    await state.update_tab_content(state.tabs[0].id, "unsaved")
+    previous = mocker.Mock(project_root=tmp_path, python_path=None)
+    previous.stop_server = mocker.AsyncMock()
+    mocker.patch.object(lsp_module, "lsp_client", previous)
+    candidate = mocker.AsyncMock()
+    create = mocker.patch.object(lsp_module, "BasedPyrightLSPClient", return_value=candidate)
+    await state.set_python_interpreter("/new/python")
+    create.assert_called_once_with(project_root=tmp_path, python_path="/new/python")
+    assert candidate.open_document.await_args_list == [
+        mocker.call((tmp_path / "first.py").as_uri(), "unsaved"),
+        mocker.call((tmp_path / "second.py").as_uri(), "1"),
+    ]
+    assert state.python_path == "/new/python"
+
+
+async def test_project_change_replaces_server_and_keeps_tab_path(
+    state: EditorState, mocker: MockerFixture, tmp_path: Path
+) -> None:
+    previous = mocker.Mock(project_root=tmp_path, python_path=None)
+    previous.stop_server = mocker.AsyncMock()
+    mocker.patch.object(lsp_module, "lsp_client", previous)
+    candidate = mocker.AsyncMock()
+    create = mocker.patch.object(lsp_module, "BasedPyrightLSPClient", return_value=candidate)
+    state.project_root = tmp_path
+    file_path = tmp_path / "file.py"
+    file_path.write_text("1")
+    await state.open_file(f"{tmp_path.name}/file.py")
+    folder = tmp_path / "new"
+    folder.mkdir()
+    await state.menu_open_folder(str(folder))
+    assert state.active_file_uri == file_path.as_uri()
+    candidate.get_definition.return_value = []
+    await state.handle_definition_request(
+        {"text": "1", "position": {"line": 0, "column": 0}, "file_path": state.active_file_uri}
+    )
+    create.assert_called_once_with(project_root=folder, python_path=None)
+    previous.stop_server.assert_awaited_once()

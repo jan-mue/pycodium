@@ -4,17 +4,31 @@ import asyncio
 import contextlib
 import json
 import logging
+import os
+import sysconfig
+from collections.abc import Iterable
+from pathlib import Path
 from typing import Any, cast
 
 
 class BasedPyrightLSPClient:
     """Client for interacting with the basedpyright LSP server."""
 
-    def __init__(self, server_path: str = "basedpyright-langserver", python_path: str | None = None) -> None:
+    def __init__(
+        self,
+        server_path: str | None = None,
+        python_path: str | None = None,
+        project_root: Path | None = None,
+    ) -> None:
         """Initialize the BasedPyrightLSPClient."""
-        self.server_path = server_path
+        # A desktop launch need not have the app's virtual environment on PATH.
+        executable = "basedpyright-langserver.exe" if os.name == "nt" else "basedpyright-langserver"
+        installed = Path(sysconfig.get_path("scripts")) / executable
+        self.server_path = server_path or (str(installed) if installed.is_file() else executable)
         self.python_path = python_path
         self.process: asyncio.subprocess.Process | None = None
+        self.project_root = project_root
+        self.reader: asyncio.Task[None] | None = None
         self.request_id = 0
         self.documents: dict[str, tuple[int, str]] = {}
         self.diagnostics: dict[str, list[dict[str, Any]]] = {}
@@ -30,36 +44,55 @@ class BasedPyrightLSPClient:
                 "--stdio",
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
             )
 
-            asyncio.create_task(self._handle_responses())  # noqa: RUF006
+            self.reader = asyncio.create_task(self._read_server())
 
             await self._initialize()
 
             self.logger.info("basedpyright LSP server started successfully")
 
-        except (OSError, RuntimeError, asyncio.TimeoutError, asyncio.CancelledError):
+        except (TimeoutError, OSError, RuntimeError, asyncio.CancelledError):
             self.logger.exception("Failed to start basedpyright server")
             await self._terminate_process()
             raise
 
+    def _fail_pending(self) -> None:
+        for future in self.pending_requests.values():
+            if not future.done():
+                future.set_exception(RuntimeError("Language server disconnected"))
+        self.pending_requests.clear()
+        for event in self.diagnostic_events.values():
+            event.set()
+
+    async def _read_server(self) -> None:
+        try:
+            await self._handle_responses()
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError):
+            self.logger.exception("Language server reader failed")
+        finally:
+            self._fail_pending()
+
     async def _terminate_process(self) -> None:
         """Reap the child even if initialization or protocol shutdown failed."""
-        process = self.process
-        if process is None:
-            return
-        if process.returncode is None:
+        process, self.process = self.process, None
+        self._fail_pending()
+        if self.reader is not None:
+            self.reader.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self.reader
+            self.reader = None
+        if process and process.returncode is None:
             with contextlib.suppress(ProcessLookupError):
                 process.terminate()
             try:
                 await asyncio.wait_for(process.wait(), timeout=5)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 self.logger.warning("Language server ignored termination; killing it")
                 with contextlib.suppress(ProcessLookupError):
                     process.kill()
                 await asyncio.wait_for(process.wait(), timeout=5)
-        self.process = None
         self.documents.clear()
         self.diagnostics.clear()
         self.diagnostic_events.clear()
@@ -69,10 +102,13 @@ class BasedPyrightLSPClient:
         if self.process is None:
             return
         try:
-            await self._send_request("shutdown", None)
-            await self._send_notification("exit", None)
-            await asyncio.wait_for(self.process.wait(), timeout=5)
-        except (OSError, RuntimeError, asyncio.TimeoutError):
+            if self.reader and self.reader.done():
+                return
+            async with asyncio.timeout(5):
+                await self._send_request("shutdown", None)
+                await self._send_notification("exit", None)
+                await self.process.wait()
+        except (TimeoutError, OSError, RuntimeError):
             self.logger.warning("Language server protocol shutdown failed", exc_info=True)
         finally:
             await self._terminate_process()
@@ -108,10 +144,12 @@ class BasedPyrightLSPClient:
             return response
         return []
 
-    async def get_declaration(self, uri: str, line: int, character: int) -> dict[str, Any] | None:
+    async def get_declaration(
+        self, uri: str, line: int, character: int
+    ) -> dict[str, Any] | list[dict[str, Any]] | None:
         """Get the declaration of the symbol at the specified position."""
         params = {"textDocument": {"uri": uri}, "position": {"line": line, "character": character}}
-        return cast(dict[str, Any] | None, await self._send_request("textDocument/declaration", params))
+        return await self._send_request("textDocument/declaration", params)
 
     async def get_definition(self, uri: str, line: int, character: int) -> list[dict[str, Any]]:
         """Get the definition of the symbol at the specified position."""
@@ -176,13 +214,14 @@ class BasedPyrightLSPClient:
         event = self.diagnostic_events.setdefault(uri, asyncio.Event())
         try:
             await asyncio.wait_for(event.wait(), timeout=10)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             self.logger.warning("Timed out waiting for diagnostics for %s", uri)
         return self.diagnostics.get(uri, [])
 
     async def close_document(self, uri: str) -> None:
         """Close a document in the server."""
-        self.documents.pop(uri, None)
+        if self.documents.pop(uri, None) is None:
+            return
         self.diagnostics.pop(uri, None)
         self.diagnostic_events.pop(uri, None)
         params = {"textDocument": {"uri": uri}}
@@ -205,7 +244,9 @@ class BasedPyrightLSPClient:
                     "declaration": {"dynamicRegistration": False, "linkSupport": True},
                 }
             },
-            "workspaceFolders": None,
+            "workspaceFolders": [{"uri": self.project_root.as_uri(), "name": self.project_root.name}]
+            if self.project_root
+            else None,
         }
 
         await self._send_request("initialize", params)
@@ -219,7 +260,7 @@ class BasedPyrightLSPClient:
         self, method: str, params: dict[str, Any] | None
     ) -> dict[str, Any] | list[dict[str, Any]] | None:
         """Send a JSON-RPC request and wait for response."""
-        if not self.process or not self.process.stdin:
+        if not self.process or not self.process.stdin or (self.reader and self.reader.done()):
             raise RuntimeError("Server not started")
 
         self.request_id += 1
@@ -233,9 +274,8 @@ class BasedPyrightLSPClient:
         future = asyncio.Future()
         self.pending_requests[request_id] = future
 
-        await self._write_message(message)
-
         try:
+            await self._write_message(message)
             response = await asyncio.wait_for(future, timeout=30.0)
             return response
         finally:
@@ -340,11 +380,33 @@ class BasedPyrightLSPClient:
 lsp_client: BasedPyrightLSPClient | None = None
 
 
-async def get_lsp_client() -> BasedPyrightLSPClient:
-    """Get the singleton instance of the BasedPyrightLSPClient."""
+_client_lock = asyncio.Lock()
+
+
+async def get_lsp_client(
+    project_root: Path, python_path: str | None, documents: Iterable[tuple[str, str]]
+) -> BasedPyrightLSPClient:
+    """Replace a disconnected or differently configured server, replaying open buffers."""
     global lsp_client  # noqa: PLW0603
-    if lsp_client is None:
-        candidate = BasedPyrightLSPClient()
+    async with _client_lock:
+        previous = lsp_client
+        if (
+            previous
+            and previous.project_root == project_root
+            and previous.python_path == python_path
+            and previous.reader
+            and not previous.reader.done()
+        ):
+            return previous
+        candidate = BasedPyrightLSPClient(project_root=project_root, python_path=python_path)
         await candidate.start_server()
+        try:
+            for uri, content in documents:
+                await candidate.open_document(uri, content)
+            if previous is not None:
+                await previous.stop_server()
+        except (OSError, RuntimeError, TimeoutError, asyncio.CancelledError):
+            await candidate.stop_server()
+            raise
         lsp_client = candidate
-    return lsp_client
+        return candidate

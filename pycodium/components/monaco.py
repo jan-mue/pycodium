@@ -46,7 +46,7 @@ LSP_PROVIDERS = {
         "on_declaration_request", "declaration_response", "registerDeclarationProvider", "provideDeclaration", {}
     ),
     "definition": LSPProvider(
-        "on_declaration_request", "declaration_response", "registerDefinitionProvider", "provideDefinition", {}
+        "on_definition_request", "definition_response", "registerDefinitionProvider", "provideDefinition", {}
     ),
     "signature_help": LSPProvider(
         "on_signature_help_request",
@@ -102,6 +102,10 @@ class MonacoEditor(rx.Component):
 
     reference_response: rx.Var[dict[str, list[dict[str, Any]]]] = rx.Var.create({})
 
+    workspace_version: rx.Var[int] = rx.Var.create(0)
+    python_path: rx.Var[str] = rx.Var.create("")
+    definition_response: rx.Var[dict[str, Any]] = rx.Var.create({})
+    on_definition_request: rx.EventHandler[rx.event.passthrough_event_spec(DeclarationRequest)]
     declaration_response: rx.Var[dict[str, Any]] = rx.Var.create({})
 
     signature_help_response: rx.Var[dict[str, Any]] = rx.Var.create({})
@@ -161,6 +165,8 @@ class MonacoEditor(rx.Component):
             *{config.trigger for config in LSP_PROVIDERS.values()},
             "on_diagnostics_request",
             "diagnostics_response",
+            "python_path",
+            "workspace_version",
             *{config.response for config in LSP_PROVIDERS.values()},
         ]
 
@@ -184,18 +190,22 @@ useEffect(() => {
     const range = r => ({startLineNumber: r.start.line + 1, startColumn: r.start.character + 1,
                          endLineNumber: r.end.line + 1, endColumn: r.end.character + 1});
     const locations = r => (r.items || []).map(item => ({...item, uri: monaco.Uri.parse(item.uri)}));
+    const navigation = r => (r.items || []).map(item => ({
+        uri: monaco.Uri.parse(item.targetUri || item.uri),
+        range: range(item.targetSelectionRange || item.range)
+    }));
     const convert = {
         completion: (r, model, position) => ({suggestions: (r.items || []).map(item => ({
             range: {startLineNumber: position.lineNumber, endLineNumber: position.lineNumber,
                     startColumn: model.getWordUntilPosition(position).startColumn, endColumn: position.column},
-            label: item.label, kind: [18, 0, 1, 2, 3, 4, 5, 7, 8, 9, 12, 13, 15, 17, 27, 19, 20, 21, 23, 16, 14, 6, 10, 11, 24][(item.kind || 1) - 1] ?? 18,
+            label: item.label, kind: [18, 0, 1, 2, 3, 4, 5, 7, 8, 9, 12, 13, 15, 17, 28, 19, 20, 21, 23, 16, 14, 6, 10, 11, 24][(item.kind || 1) - 1] ?? 18,
             insertText: item.insert_text || item.label,
             insertTextRules: item.insert_text?.includes('${') ? 4 : undefined,
             documentation: item.documentation, detail: item.detail || ''
         }))}),
         hover: r => ({contents: r.contents ? [{value: r.contents}] : []}),
-        declaration: locations,
-        definition: locations,
+        declaration: navigation,
+        definition: navigation,
         reference: locations,
         signature_help: r => r.signatures ? {value: r, dispose() {}} : null,
         prepare_rename: r => r.range ? {range: range(r.range), text: r.placeholder || ''} : null,
@@ -262,7 +272,7 @@ useEffect(() => {{
         }});
     }}, 300);
     return () => clearTimeout(timer);
-}}, [{self.value!s}, {self.path!s}, {self.language!s}]);
+}}, [{self.value!s}, {self.path!s}, {self.language!s}, {self.python_path!s}, {self.workspace_version!s}]);
 """,
                     f"""
 useEffect(() => {{

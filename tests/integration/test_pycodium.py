@@ -63,6 +63,20 @@ def test_sidebar_toggle(app_page: Page) -> None:
     expect(sidebar).to_be_visible()
 
 
+def test_sidebar_resize_preserves_percentage_constraints(app_page: Page) -> None:
+    """The sidebar starts at 20% and can resize between 15% and 40%."""
+    separator = app_page.get_by_role("separator")
+    expect(separator).to_be_visible()
+    expect(separator).to_have_attribute("aria-valuemin", "15")
+    expect(separator).to_have_attribute("aria-valuemax", "40")
+    expect(separator).to_have_attribute("aria-valuenow", "20")
+
+    separator.press("End")
+    expect(separator).to_have_attribute("aria-valuenow", "40")
+    separator.press("Home")
+    expect(separator).to_have_attribute("aria-valuenow", "15")
+
+
 def test_switch_sidebar_tabs(app_page: Page) -> None:
     """Test switching between sidebar tabs."""
     explorer_icon = app_page.locator('[title="Explorer"]')

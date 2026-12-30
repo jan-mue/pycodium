@@ -37,7 +37,7 @@ def app_page_with_tauri_mock(reflex_web_app: AppHarness, page: Page) -> Page:
     """)
 
     page.goto(reflex_web_app.frontend_url)
-    page.wait_for_load_state("networkidle")
+    page.wait_for_function("typeof window.__PYCODIUM_MENU__ === 'function'")
     return page
 
 

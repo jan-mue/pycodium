@@ -5,6 +5,7 @@ import logging
 import os
 import time
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import reflex as rx
@@ -15,9 +16,21 @@ from watchfiles import Change, awatch
 
 from pycodium.constants import INITIAL_PATH_ENV_VAR
 from pycodium.models.files import FilePath
+from pycodium.models.monaco import (
+    CompletionItem,
+    CompletionRequest,
+    DeclarationRequest,
+    HoverRequest,
+    PrepareRenameRequest,
+    ReferenceRequest,
+    RenameRequest,
+    SignatureHelpRequest,
+)
 from pycodium.models.tabs import EditorTab
+from pycodium.utils import lsp_client as lsp_module
 from pycodium.utils.detect_encoding import decode
 from pycodium.utils.detect_lang import detect_programming_language
+from pycodium.utils.lsp_client import BasedPyrightLSPClient, get_lsp_client
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +47,17 @@ class EditorState(rx.State):
     tabs: list[EditorTab] = []
     active_tab_id: str | None = None
     active_tab_history: list[str] = []
+    completion_response: dict[str, Any] = {}
+    diagnostics_response: dict[str, Any] = {}
+    hover_info: dict[str, Any] = {}
+    python_path: str = ""
+    workspace_version: int = 0
+    definition_response: dict[str, Any] = {}
+    declaration_response: dict[str, Any] = {}
+    signature_help_response: dict[str, Any] = {}
+    reference_response: dict[str, Any] = {}
+    rename_response: dict[str, Any] = {}
+    prepare_rename_response: dict[str, Any] = {}
 
     # Explorer state
     project_root: Path = Path.cwd()
@@ -95,7 +119,7 @@ class EditorState(rx.State):
         logger.debug(f"Detected encoding for {path}: {encoding}")
         return decoded_content, encoding
 
-    def _create_tab(self, file_path: str, title: str, content: str, encoding: str) -> EditorTab:
+    async def _create_tab(self, file_path: str, title: str, content: str, encoding: str) -> EditorTab:
         """Create a new editor tab for a file.
 
         Args:
@@ -119,6 +143,24 @@ class EditorState(rx.State):
         self.tabs.append(tab)
         logger.debug(f"Created tab {tab.id} for {file_path}")
         return tab
+
+    @rx.event
+    async def set_python_interpreter(self, interpreter: str) -> None:
+        """Publish the new interpreter only once its server is ready."""
+        await self._language_server(interpreter)
+        self.python_path = interpreter
+
+    async def _language_server(self, interpreter: str = "") -> BasedPyrightLSPClient:
+        """Start language services lazily and preserve unsaved Python tabs on restart."""
+        return await get_lsp_client(
+            self.project_root,
+            interpreter or self.python_path or None,
+            (
+                ((self.project_root.parent / tab.path).resolve().as_uri(), tab.content)
+                for tab in self.tabs
+                if tab.language == "python" and not tab.is_special
+            ),
+        )
 
     def _activate_tab(self, tab: EditorTab) -> EventCallback[*tuple[()]]:
         """Activate a tab, updating history and stopping the previous tab's file watcher.
@@ -150,7 +192,7 @@ class EditorState(rx.State):
             if result is None:
                 return rx.toast.error("The file is either binary or uses an unsupported text encoding.")
             decoded_content, encoding = result
-            tab = self._create_tab(file_path, title=file_path, content=decoded_content, encoding=encoding)
+            tab = await self._create_tab(file_path, title=file_path, content=decoded_content, encoding=encoding)
 
         return self._activate_tab(tab)
 
@@ -188,7 +230,7 @@ class EditorState(rx.State):
             if result is None:
                 return rx.toast.error("The file is either binary or uses an unsupported text encoding.")
             decoded_content, encoding = result
-            tab = self._create_tab(file_path, title=path.name, content=decoded_content, encoding=encoding)
+            tab = await self._create_tab(file_path, title=path.name, content=decoded_content, encoding=encoding)
 
         return self._activate_tab(tab)
 
@@ -241,6 +283,7 @@ class EditorState(rx.State):
             tab_id: The ID of the tab to close.
         """
         logger.debug(f"Closing tab {tab_id}")
+        tab = next((tab for tab in self.tabs if tab.id == tab_id), None)
         self._stop_updating_active_tab()
         self.tabs = [tab for tab in self.tabs if tab.id != tab_id]
         self.active_tab_history = [tab for tab in self.active_tab_history if tab != tab_id]
@@ -254,6 +297,10 @@ class EditorState(rx.State):
         else:
             logger.debug("No previous tab to switch to, setting active tab to None")
             self.active_tab_id = None
+
+        if tab and tab.language == "python" and not tab.is_special and lsp_module.lsp_client is not None:
+            uri = (self.project_root.parent / tab.path).resolve().as_uri()
+            await lsp_module.lsp_client.close_document(uri)
 
     @rx.event
     async def set_active_tab(self, tab_id: str) -> EventCallback[*tuple[()]] | None:
@@ -272,6 +319,12 @@ class EditorState(rx.State):
         logger.debug(f"Setting active tab {tab_id}")
         tab.on_not_active.clear()
         return self._activate_tab(tab)
+
+    @rx.var
+    def active_file_uri(self) -> str:
+        """Use the same absolute URI in Monaco and the language server."""
+        tab = self.active_tab
+        return (self.project_root.parent / tab.path).resolve().as_uri() if tab else ""
 
     @rx.var
     def active_tab(self) -> EditorTab | None:
@@ -293,6 +346,46 @@ class EditorState(rx.State):
         if not active_tab:
             return ""
         return active_tab.content
+
+    @rx.var
+    def active_language_display(self) -> str:
+        """Get the formatted language name for the status bar.
+
+        Returns:
+            A properly capitalized language name.
+        """
+        active_tab = self.active_tab
+        if not active_tab or not active_tab.language:
+            return "Plain Text"
+
+        language = active_tab.language.lower()
+        language_map = {
+            "python": "Python",
+            "javascript": "JavaScript",
+            "typescript": "TypeScript",
+            "html": "HTML",
+            "css": "CSS",
+            "json": "JSON",
+            "yaml": "YAML",
+            "markdown": "Markdown",
+            "rust": "Rust",
+            "go": "Go",
+            "java": "Java",
+            "c": "C",
+            "cpp": "C++",
+            "csharp": "C#",
+            "ruby": "Ruby",
+            "php": "PHP",
+            "swift": "Swift",
+            "kotlin": "Kotlin",
+            "shell": "Shell",
+            "bash": "Bash",
+            "sql": "SQL",
+            "toml": "TOML",
+            "xml": "XML",
+            "plaintext": "Plain Text",
+        }
+        return language_map.get(language, language.capitalize())
 
     @rx.var
     def current_file(self) -> str | None:
@@ -421,6 +514,12 @@ class EditorState(rx.State):
         Args:
             path: The path to set as the project root.
         """
+        path = await path.absolute()
+        if self.project_root != Path(path):
+            self.workspace_version += 1
+            for tab in self.tabs:
+                if not tab.is_special:
+                    tab.path = str(self.project_root.parent / tab.path)
         self.project_root = Path(path)
         self.expanded_folders.clear()
         self.file_tree = await self._build_file_tree(AsyncPath(self.project_root))
@@ -501,3 +600,326 @@ class EditorState(rx.State):
                         self.tabs = self.tabs
                     logger.debug(f"Updated content of tab {active_tab.id} from file {file_path}")
         logger.debug(f"Stopped watching tab {active_tab.id} for changes from file {file_path}")
+
+    @rx.event
+    async def handle_completion_request(self, request: CompletionRequest) -> None:
+        """Handle completion requests from the editor using the basedpyright LSP server."""
+        text = request.get("text", "")
+        position = request.get("position", {})
+        line = position.get("line", 0)
+        column = position.get("column", 0)
+        file_path = request.get("file_path")
+
+        if not file_path or file_path.startswith("inmemory://"):
+            active_tab = self.active_tab
+            if active_tab and active_tab.path:
+                file_path = active_tab.path
+
+        logger.debug(f"Received completion request for file {file_path}, line {line}, column {column}")
+        if not file_path:
+            logger.warning("No file path available for completion request, returning empty results")
+            self.completion_response = {"items": []}
+            self.completion_response["request_id"] = request.get("request_id", "")
+            return
+
+        lsp_client = await self._language_server()
+        uri = (
+            file_path if file_path.startswith("file://") else (self.project_root.parent / file_path).resolve().as_uri()
+        )
+        await lsp_client.open_document(uri, text)
+        completions = await lsp_client.get_completions(uri, line, column)
+
+        def lsp_to_monaco(item: dict[str, Any]) -> CompletionItem:
+            return CompletionItem(
+                label=item.get("label", ""),
+                kind=item.get("kind", 1),
+                insert_text=item.get("insertText", item.get("label", "")),
+                documentation=item.get("documentation", ""),
+                detail=item.get("detail", ""),
+            )
+
+        completion_items = [lsp_to_monaco(item) for item in completions]
+        self.completion_response = {"items": completion_items}
+        self.completion_response["request_id"] = request.get("request_id", "")
+        logger.debug(f"Updated completion response for file {file_path}, line {line}, column {column}")
+
+    @rx.event
+    async def handle_hover_request(self, request: HoverRequest) -> None:
+        """Handle hover requests from the editor using the basedpyright LSP server."""
+        text = request.get("text", "")
+        position = request.get("position", {})
+        line = position.get("line", 0)
+        column = position.get("column", 0)
+        file_path = request.get("file_path")
+
+        if not file_path or file_path.startswith("inmemory://"):
+            active_tab = self.active_tab
+            if active_tab and active_tab.path:
+                file_path = active_tab.path
+
+        logger.debug(f"Received hover request for file {file_path}, line {line}, column {column}")
+        if not file_path:
+            logger.warning("No file path available for hover request, returning empty results")
+            self.hover_info = {}
+            self.hover_info["request_id"] = request.get("request_id", "")
+            return
+        lsp_client = await self._language_server()
+        uri = (
+            file_path if file_path.startswith("file://") else (self.project_root.parent / file_path).resolve().as_uri()
+        )
+        await lsp_client.open_document(uri, text)
+        hover = await lsp_client.get_hover_info(uri, line, column)
+
+        contents = ""
+        if hover:
+            hover_contents = hover.get("contents")
+            if isinstance(hover_contents, dict):
+                contents = hover_contents.get("value", str(hover_contents))
+            elif isinstance(hover_contents, list):
+                values = []
+                for item in hover_contents:
+                    if isinstance(item, dict):
+                        values.append(item.get("value", str(item)))
+                    else:
+                        values.append(str(item))
+                contents = "\n".join(values)
+            elif isinstance(hover_contents, str):
+                contents = hover_contents
+            else:
+                contents = str(hover_contents)
+        self.hover_info = {"contents": contents} if contents else {}
+        self.hover_info["request_id"] = request.get("request_id", "")
+        logger.debug(f"Updated hover info for file {file_path}, line {line}, column {column}")
+
+    @rx.event
+    async def handle_declaration_request(self, request: DeclarationRequest) -> None:
+        """Handle declaration requests from the editor using the basedpyright LSP server."""
+        self.declaration_response = await self._navigation_response(request, definition=False)
+
+    @rx.event
+    async def handle_definition_request(self, request: DeclarationRequest) -> None:
+        """Find the definition, which may differ from the declaration."""
+        self.definition_response = await self._navigation_response(request, definition=True)
+
+    async def _navigation_response(self, request: DeclarationRequest, *, definition: bool) -> dict[str, Any]:
+        request_id = request.get("request_id", "")
+        file_path = request.get("file_path")
+        if not file_path or file_path.startswith("inmemory://"):
+            file_path = self.active_file_uri
+        if not file_path:
+            return {"request_id": request_id, "items": []}
+        uri = (
+            file_path if file_path.startswith("file://") else (self.project_root.parent / file_path).resolve().as_uri()
+        )
+        client = await self._language_server()
+        await client.open_document(uri, request["text"])
+        position = request["position"]
+        lookup = client.get_definition if definition else client.get_declaration
+        result = await lookup(uri, position["line"], position["column"])
+        items = result if isinstance(result, list) else [result] if result else []
+        return {"request_id": request_id, "items": items}
+
+    @rx.event
+    async def handle_signature_help_request(self, request: SignatureHelpRequest) -> None:
+        """Handle signature help requests from the editor using the basedpyright LSP server."""
+        text = request.get("text", "")
+        position = request.get("position", {})
+        line = position.get("line", 0)
+        column = position.get("column", 0)
+        file_path = request.get("file_path")
+
+        if not file_path or file_path.startswith("inmemory://"):
+            active_tab = self.active_tab
+            if active_tab and active_tab.path:
+                file_path = active_tab.path
+
+        logger.debug(f"Received signature help request for file {file_path}, line {line}, column {column}")
+        if not file_path:
+            self.signature_help_response = {}
+            self.signature_help_response["request_id"] = request.get("request_id", "")
+            return
+
+        lsp_client = await self._language_server()
+        uri = (
+            file_path if file_path.startswith("file://") else (self.project_root.parent / file_path).resolve().as_uri()
+        )
+        await lsp_client.open_document(uri, text)
+        signature_help = await lsp_client.get_signature_help(uri, line, column)
+
+        if signature_help:
+            signatures = []
+            for sig in signature_help.get("signatures", []):
+                monaco_sig = {
+                    "label": sig.get("label", ""),
+                    "documentation": sig.get("documentation", ""),
+                    "parameters": [
+                        {"label": p.get("label", ""), "documentation": p.get("documentation", "")}
+                        for p in sig.get("parameters", [])
+                    ],
+                }
+                signatures.append(monaco_sig)
+
+            self.signature_help_response = {
+                "signatures": signatures,
+                "activeSignature": signature_help.get("activeSignature", 0),
+                "activeParameter": signature_help.get("activeParameter", 0),
+            }
+            self.signature_help_response["request_id"] = request.get("request_id", "")
+        else:
+            self.signature_help_response = {}
+            self.signature_help_response["request_id"] = request.get("request_id", "")
+        logger.debug(f"Updated signature help for file {file_path}, line {line}, column {column}")
+
+    @rx.event
+    async def handle_reference_request(self, request: ReferenceRequest) -> None:
+        """Handle reference requests from the editor using the basedpyright LSP server."""
+        text = request.get("text", "")
+        position = request.get("position", {})
+        line = position.get("line", 0)
+        column = position.get("column", 0)
+        file_path = request.get("file_path")
+
+        if not file_path or file_path.startswith("inmemory://"):
+            active_tab = self.active_tab
+            if active_tab and active_tab.path:
+                file_path = active_tab.path
+
+        logger.debug(f"Received reference request for file {file_path}, line {line}, column {column}")
+        if not file_path:
+            self.reference_response = {"items": []}
+            self.reference_response["request_id"] = request.get("request_id", "")
+            return
+
+        lsp_client = await self._language_server()
+        uri = (
+            file_path if file_path.startswith("file://") else (self.project_root.parent / file_path).resolve().as_uri()
+        )
+        await lsp_client.open_document(uri, text)
+        references = await lsp_client.get_references(uri, line, column)
+
+        def lsp_to_monaco_location(item: dict[str, Any]) -> dict[str, Any]:
+            """Convert LSP location to Monaco location format."""
+            lsp_range = item.get("range", {})
+            start = lsp_range.get("start", {})
+            end = lsp_range.get("end", {})
+            return {
+                "uri": item.get("uri", uri),
+                "range": {
+                    "startLineNumber": start.get("line", 0) + 1,
+                    "startColumn": start.get("character", 0) + 1,
+                    "endLineNumber": end.get("line", 0) + 1,
+                    "endColumn": end.get("character", 0) + 1,
+                },
+            }
+
+        locations = [lsp_to_monaco_location(ref) for ref in references]
+        self.reference_response = {"items": locations}
+        self.reference_response["request_id"] = request.get("request_id", "")
+        logger.debug(f"Updated reference response for file {file_path}, line {line}, column {column}")
+
+    @rx.event
+    async def handle_prepare_rename_request(self, request: PrepareRenameRequest) -> None:
+        """Handle prepare rename requests from the editor."""
+        text = request.get("text", "")
+        position = request.get("position", {})
+        line = position.get("line", 0)
+        column = position.get("column", 0)
+        file_path = request.get("file_path")
+
+        if not file_path or file_path.startswith("inmemory://"):
+            active_tab = self.active_tab
+            if active_tab and active_tab.path:
+                file_path = active_tab.path
+
+        logger.debug(f"Received prepare rename request for file {file_path}, line {line}, column {column}")
+        if not file_path:
+            self.prepare_rename_response = {}
+            self.prepare_rename_response["request_id"] = request.get("request_id", "")
+            return
+
+        lsp_client = await self._language_server()
+        uri = (
+            file_path if file_path.startswith("file://") else (self.project_root.parent / file_path).resolve().as_uri()
+        )
+        await lsp_client.open_document(uri, text)
+        prepare_result = await lsp_client.prepare_rename(uri, line, column)
+
+        if prepare_result:
+            if "range" in prepare_result:
+                self.prepare_rename_response = prepare_result
+                self.prepare_rename_response["request_id"] = request.get("request_id", "")
+            else:
+                self.prepare_rename_response = {"range": prepare_result}
+                self.prepare_rename_response["request_id"] = request.get("request_id", "")
+        else:
+            self.prepare_rename_response = {}
+            self.prepare_rename_response["request_id"] = request.get("request_id", "")
+        logger.debug(f"Updated prepare rename response for file {file_path}, line {line}, column {column}")
+
+    @rx.event
+    async def handle_rename_request(self, request: RenameRequest) -> None:
+        """Handle rename requests from the editor."""
+        text = request.get("text", "")
+        position = request.get("position", {})
+        line = position.get("line", 0)
+        column = position.get("column", 0)
+        file_path = request.get("file_path")
+        new_name = request.get("new_name", "")
+
+        if not file_path or file_path.startswith("inmemory://"):
+            active_tab = self.active_tab
+            if active_tab and active_tab.path:
+                file_path = active_tab.path
+
+        logger.debug(f"Received rename request for file {file_path}, line {line}, column {column}, new_name={new_name}")
+        if not file_path or not new_name:
+            self.rename_response = {}
+            self.rename_response["request_id"] = request.get("request_id", "")
+            return
+
+        lsp_client = await self._language_server()
+        uri = (
+            file_path if file_path.startswith("file://") else (self.project_root.parent / file_path).resolve().as_uri()
+        )
+        await lsp_client.open_document(uri, text)
+        workspace_edit = await lsp_client.rename_symbol(uri, line, column, new_name)
+
+        if workspace_edit:
+            self.rename_response = {"edit": workspace_edit}
+            self.rename_response["request_id"] = request.get("request_id", "")
+        else:
+            self.rename_response = {}
+            self.rename_response["request_id"] = request.get("request_id", "")
+        logger.debug(f"Updated rename response for file {file_path}, line {line}, column {column}")
+
+    @rx.event(background=True)
+    async def handle_diagnostics_request(self, request: CompletionRequest) -> None:
+        """Wait for diagnostics without blocking typing, navigation or closing the tab."""
+        uri = request.get("file_path")
+        if not uri or uri != self.active_file_uri:
+            return
+
+        client = await self._language_server()
+        async with self:
+            if (
+                client is not lsp_module.lsp_client
+                or uri != self.active_file_uri
+                or request["text"] != self.editor_content
+            ):
+                return
+            await client.open_document(uri, request["text"])
+
+        items = await client.get_diagnostics(uri)
+        async with self:
+            if (
+                client is not lsp_module.lsp_client
+                or uri != self.active_file_uri
+                or request["text"] != self.editor_content
+            ):
+                return
+            self.diagnostics_response = {
+                "request_id": request.get("request_id", ""),
+                "uri": uri,
+                "items": items,
+                "text": request["text"],
+            }

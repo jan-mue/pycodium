@@ -27,6 +27,8 @@ dynamic = [ "version" ]
 dependencies = [
     # For asynchronous file operations
     "anyio==4.16.0",
+    # Python language server
+    "basedpyright==1.37.3",
     # To detect file encodings
     "charset-normalizer==3.5.3",
     # Running the Reflex backend
@@ -39,6 +41,8 @@ dependencies = [
     "pygments==2.21.1",
     # Displays the web UI in a native Tauri window
     "pytauri-wheel==0.8.0",
+    # Find Python venvs
+    "pythonfinder==3.0.0",
     # Web framework used for the GUI
     "reflex==0.12.1.post1",
     # CLI framework
@@ -129,7 +133,7 @@ lint.select = [
 ]
 lint.ignore = [
     "E501",    # Line too long, handled by formatter
-    "PLR0913", # Too many arguments in function definition"
+    "PLR0913", # Too many arguments in function definition
     "RUF012",  # Mutable class attributes should be annotated with `typing.ClassVar`
     "TC006",   # Add quotes to type expression in `typing.cast()`
 ]
@@ -147,6 +151,10 @@ ignore-words-list = "nin"
 [tool.deptry.per_rule_ignores]
 DEP004 = [
     "hatchling", # not required at runtime as it is only used to build the package
+]
+DEP002 = [
+    "granian",      # used to run the Reflex backend
+    "basedpyright", # used as language server for Python
 ]
 
 [tool.deptry.package_module_name_map]

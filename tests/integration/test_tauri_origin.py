@@ -10,11 +10,15 @@ from reflex.testing import AppHarness
 from pycodium.constants import PROJECT_ROOT_DIR, TAURI_ORIGINS
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     import pytest
 
 
-def test_event_websocket_accepts_tauri_origin(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_event_websocket_accepts_tauri_origin(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Test that the backend accepts the configured Tauri frontend origins."""
+    # This second harness must not rebuild the session-scoped browser app's live frontend.
+    monkeypatch.setenv("REFLEX_WEB_WORKDIR", str(tmp_path / ".web"))
     monkeypatch.setenv("REFLEX_CORS_ALLOWED_ORIGINS", ",".join(TAURI_ORIGINS))
     with AppHarness.create(root=PROJECT_ROOT_DIR) as harness:
         assert harness.backend is not None

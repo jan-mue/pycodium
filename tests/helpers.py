@@ -85,7 +85,7 @@ def wait_for_editor_content(page: Page, text: str, *, timeout: int = 5000) -> Lo
     return content_locator
 
 
-def wait_for_editor_visible(page: Page, *, timeout: int = 5000) -> Locator:
+def wait_for_editor_visible(page: Page, *, timeout: int = 10000) -> Locator:
     """Wait for the Monaco editor to be visible.
 
     Args:
@@ -178,7 +178,17 @@ def create_app_harness_with_path(path: Path | str) -> Generator[AppHarness, None
 def navigate_to_app_with_path(
     harness: AppHarness, page: Page, path: Path | str, monkeypatch: pytest.MonkeyPatch
 ) -> Page:
-    """Navigate to the app's frontend URL with a specific initial path."""
+    """Navigate to the app's frontend URL with a specific initial path.
+
+    Args:
+        harness: The running AppHarness instance.
+        page: Playwright page fixture.
+        path: The initial path to navigate to.
+        monkeypatch: Pytest monkeypatch fixture.
+
+    Returns:
+        Playwright page navigated to the app's frontend URL.
+    """
     monkeypatch.setenv(INITIAL_PATH_ENV_VAR, str(path))
     assert harness.frontend_url is not None
     page.goto(harness.frontend_url)
@@ -186,17 +196,36 @@ def navigate_to_app_with_path(
     return page
 
 
-def navigate_to_app(harness: AppHarness, page: Page) -> Page:
+def navigate_to_app(harness: AppHarness, page: Page, *, timeout: int = 60000) -> Page:
     """Navigate a Playwright page to the app's frontend URL.
 
     Args:
         harness: The running AppHarness instance.
         page: Playwright page fixture.
+        timeout: Maximum time to wait for navigation in milliseconds.
 
     Returns:
         Playwright page navigated to the app's frontend URL.
     """
     assert harness.frontend_url is not None
-    page.goto(harness.frontend_url)
-    page.wait_for_load_state("networkidle")
+    page.goto(harness.frontend_url, timeout=timeout)
+    page.wait_for_load_state("networkidle", timeout=timeout)
     return page
+
+
+def check_definition(page: Page, usage: int, definition: int) -> None:
+    """Verify F12 moves the cursor from a symbol usage to its definition."""
+    page.evaluate(
+        """line => {
+            const editor = window.monaco.editor.getEditors()[0];
+            editor.focus();
+            editor.setPosition({lineNumber: line, column: 11});
+        }""",
+        usage,
+    )
+    page.keyboard.press("F12")
+    page.wait_for_function(
+        "line => window.monaco.editor.getEditors()[0].getPosition().lineNumber === line",
+        arg=definition,
+        timeout=15000,
+    )

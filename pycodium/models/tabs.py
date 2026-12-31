@@ -27,5 +27,6 @@ class EditorTab(Tab):
     encoding: str
     path: str
     on_not_active: asyncio.Event
+    editing_locally: bool = False
     is_special: bool = False
     special_component: str | None = None

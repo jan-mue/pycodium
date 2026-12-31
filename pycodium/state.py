@@ -317,6 +317,7 @@ class EditorState(rx.State):
         logger.debug(f"Updating content of tab {tab_id}")
         for tab in self.tabs:
             if tab.id == tab_id:
+                tab.editing_locally = True
                 tab.content = content
                 break
 
@@ -495,7 +496,11 @@ class EditorState(rx.State):
             for change in changes:
                 if change[0] in (Change.modified, Change.added):
                     async with await open_file(file_path, encoding=active_tab.encoding) as f, self:
-                        active_tab.content = await f.read()
+                        content = await f.read()
+                        if content == active_tab.content:
+                            continue
+                        active_tab.editing_locally = False
+                        active_tab.content = content
 
                         # workaround for https://github.com/orgs/reflex-dev/discussions/1644
                         self.tabs = self.tabs

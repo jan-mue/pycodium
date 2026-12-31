@@ -35,7 +35,10 @@ def editor_content() -> rx.Component:
                 active_tab.is_special & (active_tab.special_component == "settings"),
                 settings(),
                 monaco(
-                    value=active_tab.content,
+                    # Seed new models, but don't replay earlier keystrokes over newer local edits.
+                    # Monaco only needs a controlled value when loading content from disk.
+                    default_value=active_tab.content,
+                    value=rx.cond(active_tab.editing_locally, rx.Var("undefined").to(str), active_tab.content),
                     language=active_tab.language,
                     path=active_tab.path,
                     theme="vs-dark",

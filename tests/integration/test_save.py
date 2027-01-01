@@ -27,6 +27,5 @@ def test_save_immediately_after_typing(cli_app_page: Page, test_folder: Path) ->
     AppHarness.poll_for_or_raise_timeout(lambda: file_path.read_text() == "some textabcdefghij")
     wait_for_editor_content(page, "some textabcdefghij")
 
-    # The same model must still accept changes from outside the IDE.
     file_path.write_text("external edit")
     wait_for_editor_content(page, "external edit", timeout=10000)

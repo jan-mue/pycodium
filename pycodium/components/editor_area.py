@@ -35,8 +35,7 @@ def editor_content() -> rx.Component:
                 active_tab.is_special & (active_tab.special_component == "settings"),
                 settings(),
                 monaco(
-                    # Seed new models, but don't replay earlier keystrokes over newer local edits.
-                    # Monaco only needs a controlled value when loading content from disk.
+                    # Keep stale server updates out of the live Monaco buffer.
                     default_value=active_tab.content,
                     value=rx.cond(active_tab.editing_locally, rx.Var("undefined").to(str), active_tab.content),
                     language=active_tab.language,

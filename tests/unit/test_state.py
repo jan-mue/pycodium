@@ -6,12 +6,14 @@ import tempfile
 from typing import TYPE_CHECKING
 
 import pytest
+from watchfiles import Change
 
 from pycodium.constants import INITIAL_PATH_ENV_VAR
 from pycodium.models.tabs import EditorTab
 from pycodium.state import EditorState
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
     from pathlib import Path
 
     from pytest_mock import MockerFixture
@@ -368,6 +370,50 @@ async def test_menu_save(state: EditorState, tmp_path: Path) -> None:
     await state.menu_save()
 
     assert test_file.read_text() == "saved content"
+
+
+async def test_delayed_save_notification_preserves_new_edits(
+    state: EditorState, tmp_path: Path, mocker: MockerFixture
+) -> None:
+    path = tmp_path / "example.py"
+    path.write_text("original")
+    await state.menu_open_file(str(path))
+    tab = state.active_tab
+    assert tab is not None
+    await state.update_tab_content(tab.id, "saved\r\n")
+    await state.menu_save()
+    await state.update_tab_content(tab.id, "saved\r\nand still typing")
+
+    watch = mocker.patch("pycodium.state.awatch")
+    watch.return_value.__aiter__.return_value = [{(Change.modified, str(path))}] * 2
+    await EditorState.keep_active_tab_content_updated.fn(state)
+    assert tab.content == "saved\r\nand still typing"
+    assert tab.editing_locally
+
+    path.write_text("external")
+    await EditorState.keep_active_tab_content_updated.fn(state)
+    assert tab.content == "external"
+    assert not tab.editing_locally
+
+
+async def test_watcher_ignores_events_after_tab_closes(
+    state: EditorState, tmp_path: Path, mocker: MockerFixture
+) -> None:
+    path = tmp_path / "example.py"
+    path.write_text("original")
+    await state.menu_open_file(str(path))
+
+    tab = state.active_tab
+    assert tab is not None
+
+    async def changes() -> AsyncIterator[set[tuple[Change, str]]]:
+        await state.menu_close_tab()
+        path.write_text("external")
+        yield {(Change.modified, str(path))}
+
+    mocker.patch("pycodium.state.awatch", return_value=changes())
+    await EditorState.keep_active_tab_content_updated.fn(state)
+    assert tab.content == "original"
 
 
 async def test_menu_save_as(state: EditorState, tmp_path: Path) -> None:

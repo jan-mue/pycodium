@@ -162,8 +162,11 @@ class EditorState(rx.State):
             return
 
         logger.debug(f"Saving content of tab {active_tab.id} to {active_tab.path}")
-        async with await open_file(self.project_root.parent / active_tab.path, "w", encoding=active_tab.encoding) as f:
-            await f.write(active_tab.content)
+        content = active_tab.content
+        file_path = self.project_root.parent / active_tab.path
+        async with await open_file(file_path, "w", encoding=active_tab.encoding, newline="") as f:
+            await f.write(content)
+        active_tab.last_saved_content = content
         logger.debug(f"Content of tab {active_tab.id} saved successfully")
 
     @rx.event
@@ -317,6 +320,7 @@ class EditorState(rx.State):
         logger.debug(f"Updating content of tab {tab_id}")
         for tab in self.tabs:
             if tab.id == tab_id:
+                tab.editing_locally = True
                 tab.content = content
                 break
 
@@ -494,8 +498,19 @@ class EditorState(rx.State):
         async for changes in awatch(file_path, stop_event=active_tab.on_not_active):
             for change in changes:
                 if change[0] in (Change.modified, Change.added):
-                    async with await open_file(file_path, encoding=active_tab.encoding) as f, self:
-                        active_tab.content = await f.read()
+                    async with self:
+                        tab = self.active_tab
+                        if tab is None or tab.id != active_tab.id:
+                            return
+                        async with await open_file(file_path, encoding=tab.encoding, newline="") as f:
+                            content = await f.read()
+                        if content == tab.last_saved_content:
+                            continue
+                        tab.last_saved_content = None
+                        if content == tab.content:
+                            continue
+                        tab.editing_locally = False
+                        tab.content = content
 
                         # workaround for https://github.com/orgs/reflex-dev/discussions/1644
                         self.tabs = self.tabs

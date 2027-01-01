@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio  # noqa: TC003
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class Tab(BaseModel):
@@ -27,5 +27,7 @@ class EditorTab(Tab):
     encoding: str
     path: str
     on_not_active: asyncio.Event
+    editing_locally: bool = False
+    last_saved_content: str | None = Field(default=None, exclude=True, repr=False)
     is_special: bool = False
     special_component: str | None = None
